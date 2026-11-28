@@ -2,6 +2,20 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.7 — 28 Kasım 2026
+
+1. **Yayın:** commit ve Pages doğrulaması bu bölümün sonraki güncellemesinde kaydedilir.
+2. **Telefonda (Wi-Fi ve LTE ayrı):**
+   - Depo yenilenmeli, kaynak ekranında yenile düğmesine basılmalı; `Tanı · 2.0.7` görünmeli.
+   - **Stranger Things S5E2:** "Nuvio TR HD · HDRezka" altında satırlar gelmeli (2.0.6'da süre farkı yüzünden gelmiyordu). Biri indirilip süresi (~58 dk) ve bölümün doğru olduğu kontrol edilmeli.
+   - **Breaking Bad S1E1 (HDRezka ve Goojara):** HDRezka 4 satır, Goojara 1 satır (480p, 0,36 GB) gelmeli. Sim'de Goojara ilk koşuda 60 sn asılan bir video düğümüne düştü, ikinci koşuda 16,8 sn'de geldi. Goojara satırı yoksa yenile düğmesine bir kez basılmalı.
+3. **Açık kalanlar:**
+   - Goojara'nın bölüm süresi canlı yalnız sim'in sezon sabitiyle denendi (58 dk). Gerçek TMDB sezon yanıtıyla telefonda denenmedi.
+   - Archive/Waploaded dizi satırları artık geniş pencereyle de kabul edilebilir. Yanlış bölüm görülürse KARARLAR 2.0.7 tetikleyicisi uygulanır.
+   - FzTvSeries/FzMovies sunucuları bu bilgisayardan açılmadı; Shameless S1E1'de bu yüzden dosya yok. Telefonda açılıp açılmadığı not edilmeli.
+   - Bu bilgisayarın bağlantısı test sırasında birkaç kez koptu (her seferinde art arda 2–4 vaka); kopan vakalar yeniden denendi. Kopukluk raporlarında yalnız TMDB 200, diğer bütün alanlar `timeout_or_network` görünür.
+4. **Sonraki konu (kullanıcıyla):** Nuvio fork/PR ile iOS arka plan indirmesi ve "Sezonu indir" (aşağıdaki iOS indirme notu).
+
 ## 2.0.6 — 26 Kasım 2026
 
 1. **Yayımlandı (`6ec9cb5`):** Test ve paket `45883477156` ve Pages `45883477139` başarılı; 10 public dosya HTTP 200 ve SHA-256 yerel `dist/` ile aynı (`compatibility/github-publication.json`).

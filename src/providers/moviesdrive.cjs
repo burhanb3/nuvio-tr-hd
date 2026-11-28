@@ -135,7 +135,7 @@ async function scanMoviesDrive(http,target,options={}){
   if(target.type==='tv'&&target.season>1){
     const season=await options.loadSeason?.();
     if(!Number.isInteger(season?.seasonReleaseYear)||season.seasonReleaseYear<target.year||!Number.isInteger(season.runtimeMinutes)||season.runtimeMinutes<=0)return [];
-    target={...target,seasonReleaseYear:season.seasonReleaseYear,runtimeMinutes:season.runtimeMinutes};
+    target={...target,seasonReleaseYear:season.seasonReleaseYear,runtimeMinutes:season.runtimeMinutes,runtimeBasis:'episode'};
   }
   let titleJob;
   const loadTarget=async()=>{

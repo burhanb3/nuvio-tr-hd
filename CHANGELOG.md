@@ -1,5 +1,28 @@
 # Sürüm notları
 
+## 2.0.7 — 28 Kasım 2026
+
+- **Düzeltme: dizilerde süresi ortalamadan farklı bölümler (uzun pilot, final) artık atılmıyor.**
+  - Bölüm dosyasının süresi TMDB'nin dizi geneli bölüm süresiyle ±%10 içinde aranıyordu. Pilot ya da final bu değerden uzun olunca doğru dosya reddediliyordu. Bu durum HDRezka, Goojara, FzTvSeries, Waploaded, Pixeldrain ve bazı Archive bağlamalarında görülüyordu.
+  - Artık ±%10 yalnız bölümün kendi TMDB süresi bilindiğinde uygulanır. Yalnız dizi geneli süre varsa geniş pencere (%70–%135) kullanılır. Filmler değişmedi.
+  - Dizi adı, sezon ve bölüm kimlik denetimleri değişmedi.
+  - Goojara bölümün kendi süresini TMDB sezon bilgisinden alır. MoviesDrive 2. ve sonraki sezonlarda bunu zaten yapıyordu.
+  - Canlı örnek: Stranger Things S5E2'de HDRezka'nın 58 dk'lık dosyaları artık geliyor. Dizi geneli süre 48 dk. Aynı süre DiziBak'ın ayrı dosyasında da ölçüldü.
+- **Test turu (bu bilgisayarda canlı Node; ağ bu sırada birkaç kez koptu, kopan vakalar yeniden denendi):**
+  - **Filmler:** 23 filmin hepsinde indirilebilir dosya ve Türkçe altyazılı küçük dosya bulundu (2–14 dosya).
+  - **Diziler:**
+    - 14 bölümün 13'ünde dosya bulundu. Breaking Bad S1E1'de 6 dosya geldi (önceki raporda 3).
+    - Shameless S1E1'de 0: tek kaynağı olan FzTvSeries'in sunucusu bu bilgisayardan açılmadı.
+- **Bilinen dış durumlar (kod değişmedi):**
+  - FzTvSeries ve FzMovies sunucuları bu bilgisayardan açılmıyor.
+  - Goojara'nın bazı video sunucuları 60 sn yanıt vermiyor. Goojara ayrı scraper olduğu için yalnız kendi satırı düşer.
+  - SeiCode yalnız bazı sezonları barındırıyor (Solo Leveling 2. sezon, Jujutsu Kaisen 3. sezon). Frieren ve Death Note sitede yok.
+  - PlayIMDb 403 veriyor, CizgiMax akış sunucusu 502 veriyor (Drive satırı geliyor), tau-video bazen 429 veriyor.
+- **Nuvio ana dalı (sürüm hâlâ 1.0.1):**
+  - Yerleşik Usenet araması ve yalnız Android'de ses eşlemeli altyazı eklendi.
+  - Eklenti arayüzü değişmedi. Farklar okundu ve kilit güncellendi.
+- 403 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon, online oynatma, tam oynatma ve indirme testi yapılmadı.
+
 ## 2.0.6 — 26 Kasım 2026
 
 - **HDRezka uzun dizilerde de çalışır.** Stranger Things, The Simpsons gibi uzun dizilerin sayfası 300 KB'yi aştığı için okunmuyordu; sınır 1 MB oldu. Stranger Things S1E1'de HDRezka sağlayıcısı 4 MP4 verdi (240p–720p, TR/EN altyazı). Ana listeyle birlikte bu bölümde 7 indirilebilir dosya görüldü (2.0.5'te 3).

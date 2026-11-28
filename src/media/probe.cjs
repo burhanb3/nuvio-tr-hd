@@ -138,7 +138,13 @@ async function probeOne(http, candidate, includeHls = false, hashEnabled = false
   if (Array.isArray(candidate.requireAudioAny) && !candidate.requireAudioAny.some(code=>(info.audioLanguages||[]).map(languageCode).includes(code))) return null;
   const audioLanguages=(info.audioLanguages||[]).map(languageCode).filter(Boolean);
   if(candidate.rejectHindiOnly===true&&audioLanguages.length&&audioLanguages.every(code=>code==='hi')){options.onUnwantedAudio?.();return null;}
-  const durationTolerance = candidate.durationTolerance === 0.1 ? { low: 0.9, high: 1.1 } : { low: 0.7, high: 1.35 };
+  // A TV target's runtime is normally the show's usual episode length (TMDB
+  // episode_run_time). A pilot or finale can differ from it by more than 10%
+  // (a 58-min pilot against a 47-min show value was rejected in a live run with
+  // a fixture value), so the strict window needs the episode's own runtime; a
+  // show-level value only gets the wide window.
+  const strict = candidate.durationTolerance === 0.1 && (candidate.identity?.type !== 'tv' || candidate.identity?.runtimeBasis === 'episode');
+  const durationTolerance = strict ? { low: 0.9, high: 1.1 } : { low: 0.7, high: 1.35 };
   if (info.duration && expectedDuration > 0 && (info.duration < expectedDuration * durationTolerance.low || info.duration > expectedDuration * durationTolerance.high)) return null;
   let videoHash = null;
   if ((hashEnabled || candidate.expectedFile) && !optionalMetadataFailed && sample.total >= 131072 && !http.expired()) {

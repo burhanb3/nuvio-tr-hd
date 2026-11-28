@@ -275,7 +275,10 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if (filesLane && adapters.scanArchive && settings.archiveEnabled !== false) sourceJobs.push({ name: 'Internet Archive', run: () => adapters.scanArchive(http, target, { onCandidates: acceptArchive,
               loadTitles:()=>loadTranslated(http) }) });
             if (adapters.scanGoojara && ((lane === 'goojara' && settings.goojaraEnabled !== false) || (lane === 'all' && settings.goojaraEnabled === true)))
-              sourceJobs.push({name:'Goojara',run:()=>adapters.scanGoojara(http.scope(12000),target)});
+              sourceJobs.push({name:'Goojara',run:()=>{
+                const sourceHttp=http.scope(12000);
+                return adapters.scanGoojara(sourceHttp,target,{loadSeason:()=>resolveSeasonEpisode(sourceHttp,target,tmdbApiKey)});
+              }});
             const pushHdHub = () => {
               if (filesLane && adapters.scanHdHub && settings.hdhubEnabled !== false && !sourceFactories.some(s => s.name === '4KHDHub / HubCloud')) sourceJobs.push({ name: '4KHDHub / HubCloud', run: async () => {
                 // Films need a 10 s window when multiple HubCloud releases resolve

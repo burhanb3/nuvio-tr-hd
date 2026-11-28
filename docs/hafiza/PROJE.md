@@ -2,6 +2,55 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.7 — 28 Kasım 2026: dizi bölümü süre penceresi, iki gün sonra tam test turu, Nuvio ana dal kilidi
+
+Kullanıcı son testten iki gün sonra ayrıntılı test ve düzeltme istedi. Ölçümler bu bilgisayarda canlı Node, `test-coverage-live.mjs` ve `phone-sim.cjs` (iOS kuralı `IOS=1`, 60 sn) ile yapıldı. `phone-sim` elle kurulmuş TMDB sabitleri kullanır; kapsam aracı `validation/titles.json` sabitlerini kullanır.
+
+- **Bulgu (hata):** Goojara Breaking Bad S1E1 doğru dosyayı reddediyordu.
+  - TV hedefinde `runtimeMinutes = episode_run_time[0]`, yani dizi geneli değerdir. Sim sabitinde bu değer 47, sezon sabitinde bölüm 58 dk. Gerçek TMDB değeri bu turda okunmadı.
+  - Sıkı ±%10 pencere (`durationTolerance:0.1`) bu yüzden uzun pilotu atıyordu.
+  - A/B (yalnız `probe.cjs` HEAD ile değiştirilerek, sim): HDRezka Breaking Bad S1E1 eski probe ile 0, yeni probe ile 4 satır.
+- **Uygulama:**
+  - `probe.cjs`: sıkı pencere film için veya `identity.runtimeBasis === 'episode'` olan dizi bölümü için. Diğer dizi adayları geniş pencereyi (0,7–1,35) alır.
+  - `goojara.cjs`: `scanGoojara(http,target,{loadSeason})`. TV'de sezon isteği taramanın başında başlar, sonda beklenir. Bölüm süresi geçerliyse kimliğe `runtimeMinutes` ve `runtimeBasis:'episode'` konur; hata veya eksikte dizi geneli değer ve geniş pencere kalır.
+  - `core.cjs`: Goojara işi aynı 12 sn kapsamla `resolveSeasonEpisode` verir.
+  - `moviesdrive.cjs`: 2+ sezonda okunan bölüm süresine `runtimeBasis:'episode'` eklendi (davranış sıkı kalır).
+  - Testler: Goojara (bölüm süresi 33 → sıkı kabul, 26 → ret, sezon hatası → geniş, 40 dk dosya geniş pencerede de ret, filmde sezon çağrılmaz) ve FzTvSeries (dizi geneli 43 dk, 54 dk dosya kabul, bölüm tabanlıda ret, filmde ret).
+- **Yalnız geniş pencereyle kabul edilenler:**
+  - Kapsam aracı bir probe sarmalayıcısıyla çalıştırıldı. Sarmalayıcı, süresi 0,9–1,1 dışında kalıp yine kabul edilen dizi dosyalarını kaydetti.
+  - 14 bölümde bu satırların hepsi HDRezka Stranger Things S5E2'dendi: 3473 sn, dizi geneli 48 dk, ×1,206.
+  - DiziBak'ın ayrı online dosyası aynı süreyi verdi; ayrı kaynaktan aynı süre, dosyanın doğru bölüm olduğunu destekliyor.
+  - Archive ve Waploaded'dan böyle satır yok (karar ve tetikleyici KARARLAR 2.0.7).
+  - Not: `titles.json` içinde bazı `episode_run_time` değerleri dizi genelidir (Stranger Things 48), bazıları bölümün kendisidir (Breaking Bad 58).
+- **Film kapsamı (`.cache/coverage-207-movie*.json`):**
+  - 23/23 filmde doğrulanmış indirilebilir dosya, Türkçe altyazılı küçük dosya ve Türkçe online var. 4 filmde 3840 genişlik var.
+  - Dosya sayıları 2–14 (Eye 2008 ve No Way Home 2, Fury 14).
+  - Kaynak dağılımı: Archive 77, HDRezka 60, MoviesDrive 12, 4KHDHub HubCloud 11 / Pixeldrain 10, Goojara 11, JetFilmizle 7, SonAnime 6.
+- **Dizi kapsamı (`.cache/coverage-207-tv*.json`):**
+  - 14 bölümün 13'ünde dosya var, 12'sinde Türkçe altyazılı küçük dosya, 14'ünde Türkçe online.
+  - Stranger Things S5E2 7 dosya ve S1E2 7. S1E1 5 dosya (2.0.6 raporunda 7; FzTvSeries ve Goojara eksik). S3E1 5 (6; FzTvSeries eksik).
+  - Fleabag S1E1 8, S1E2 7, S2E1 1 (HDRezka'nın 4 adayından 3'ü `video_unavailable`).
+  - Severance 6 (7; FzTvSeries eksik, Türkçe yine yalnız 4KHDHub MKV gömülü izinde). Shameless 0 (1; tek kaynağı FzTvSeries).
+  - Game of Thrones 8, Breaking Bad 6 (2.0.6 raporunda 3; HDRezka 1 → 4), Death Note 4.
+- **iOS kurallı sim matrisi (31 senaryo, son kodla, sırayla):**
+  - Ana liste: Inception 8, Matrix 5 (ilk koşu ağ kopukluğunda 0 ve `NATIVE-SETTLED` 67 sn; tekrar 19,8 sn), Breaking Bad 3, Stranger Things S1E1 10, Severance 5, Your Name 6, Game of Thrones 6, Death Note 0 (beklenen; anime ayrı listede).
+  - Hızlı İzle: Inception 6, Breaking Bad 3, Stranger Things S5E1 3.
+  - Goojara: Inception, Breaking Bad S1E1 (480p, 0,36 GB, TR/EN altyazı, 16,8 sn), Game of Thrones, Dune ve Stranger Things birer satır. Breaking Bad bu turun ilk koşusunda 60 sn asılan bir video düğümüne düşmüştü.
+  - HDRezka: Stranger Things, Inception, Breaking Bad ve Game of Thrones 4'er satır.
+  - CizgiMax: Gravity Falls 1 (Drive), Adventure Time 0.
+  - Anime listesi: Frieren 9, Death Note 4, Solo Leveling 8, JJK 8, Your Name 3 satır.
+  - Ek anime: 0 (SeiCode bu sezonları barındırmıyor).
+  - Ağ kopukluğu dışında hiçbir senaryoda `NATIVE-SETTLED` 26 sn'yi geçmedi (en uzun Goojara Game of Thrones 25,5 sn).
+- **SeiCode 1. sezon 0:** Detay yanıtı yalnız sitedeki sezonları listeliyor: Solo Leveling yalnız 2. sezon (13 bölüm, tau-video 3 MP4), Jujutsu Kaisen yalnız 3. sezon. Frieren ve Death Note aramada çıkmıyor. Kod hatası değil.
+- **Ağ kopuklukları:** Test sırasında bu bilgisayarın bağlantısı birkaç kez koptu, her seferinde art arda 2–4 vaka etkilendi. Tanıda yalnız TMDB 200, diğer alanlar `timeout_or_network` göründü. Etkilenen vakalar yeniden çalıştırıldı ve yukarıdaki sayılar tekrarlardır.
+- **Dış durumlar (kod değişmedi):** FzMovies/FzTvSeries CDN'i açılmadı. Goojara düğüm dönüşü bazen ölü düğüme düşüyor. PlayIMDb 403, CizgiMax akış API'si 502, tau-video 429. AltyazıDB 502 ve stremio.homes zaman aşımı görüldü, altyazılar diğer kaynaklardan geldi. Fury'de JetFilmizle bir kez 0 verdi, tekrarında 1.
+- **Nuvio upstream:**
+  - `verify:upstream` ana dalda (`8f19c9d` → `6a4c781`) 6 izlenen dosyada fark buldu; sürüm hâlâ 1.0.1.
+  - Farklar okundu: Usenet kaynak grubu, profil önyüklemesi, iOS MPV `vulkan-disable-interop` kaldırıldı, Android ses eşlemeli altyazı ve gece modu. Ayrıntı UYUMLULUK 2.0.7.
+  - Kilit yalnız bildirilen 6 dosya değişmişse güncelleyen betikle taşındı. Sonra drift 0 ve 17/17 ABI denetimi geçti.
+- **Testler:** 403/403 (`npm run check`). ABI değişmedi.
+- **Yapılmayanlar:** Fiziksel telefon, cihazda online oynatma, tam bölüm/film oynatımı ve indirme testi yapılmadı. Goojara ve HDRezka'nın yeni kabul edilen dizi dosyaları baştan sona izlenmedi.
+
 ## 2.0.6 — 26 Kasım 2026: dizi dosya kapsamı (HDRezka uzun sayfa, animasyon), MoviesDrive new5, JetFilmizle altyazılı orijinal ses
 
 İkinci geliştirme turu: dizilerde indirilebilir kaynak boşlukları, Türkçe dublajlı/altyazılı film dosyaları ve altyazı kaynakları. Ölçümler bu bilgisayarda canlı Node ve `phone-sim.cjs` (iOS kuralı `IOS=1`, 60 sn) ile, elle kurulmuş TMDB sabitleriyle yapıldı.

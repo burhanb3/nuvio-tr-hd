@@ -43,8 +43,12 @@ function publicPlayerData(html){
   const text=String(html),id=text.match(/\bvar\s+vd=["']([A-Za-z0-9_-]{1,100})["']/)?.[1],token=text.match(/\btk=["']([A-Za-z0-9_-]{1,200})["']/)?.[1];
   return id&&token?{id,token}:null;
 }
-async function scanGoojara(http,target){
+async function scanGoojara(http,target,options={}){
   if(!['movie','tv'].includes(target.type))return [];
+  // A TV target's runtime is the show's usual episode length; probe applies
+  // the strict 10% window only to the episode's own TMDB runtime
+  // (runtimeBasis 'episode'). Started now, awaited at the end.
+  const season=target.type==='tv'&&typeof options.loadSeason==='function'?Promise.resolve().then(options.loadSeason).catch(()=>null):null;
   // The public site issues an anonymous session and a per-page nonce. Keep
   // them inside this search; never use user cookies or run a remote script.
   let session='',nonceCookie='';
@@ -100,7 +104,9 @@ async function scanGoojara(http,target){
   const grab=await http.text(PLAYER+'/grabm?t='+encodeURIComponent(data.token)+'&id='+encodeURIComponent(data.id),{headers:{Referer:embed}});
   const url=grab&&safeUrl(grab.text.trim());
   if(!url||new URL(url).origin!==PLAYER||new URL(url).pathname!=='/source')return [];
-  return[{url,source:'Goojara',headers:{Referer:PLAYER+'/'},identity:target,identityConfidence:target.type==='movie'?100:90,
+  const episodeRuntime=season&&(await season)?.runtimeMinutes;
+  const identity=Number.isInteger(episodeRuntime)&&episodeRuntime>0?{...target,runtimeMinutes:episodeRuntime,runtimeBasis:'episode'}:target;
+  return[{url,source:'Goojara',headers:{Referer:PLAYER+'/'},identity,identityConfidence:target.type==='movie'?100:90,
     filename,requireDuration:true,durationTolerance:0.1,subtitles:[],
     ...(/\b(?:hcsubs?|hardsub(?:bed|s)?|hardcodedsubs?)\b/i.test(filename)?{burnedSubtitleLanguage:'und',burnedSubtitleBasis:'release-name'}:{})}];
 }

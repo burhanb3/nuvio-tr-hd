@@ -76,6 +76,28 @@ test('Goojara: dizinin seçilmiş sezon listesi ve tam bölüm zinciri gerçek M
  }finally{http.close();}
 });
 
+test('Goojara: dizi bölümünün süresi bölümün kendi TMDB süresiyle sıkı, yalnız dizi süresi varsa geniş pencereyle denetlenir',async()=>{
+ // Show value 26 min, the episode file 33 min (a long pilot or finale, more than 10% over the show value).
+ const tv={...target,type:'tv',originalTitle:'Fleabag',searchTitles:['Fleabag'],year:2016,season:1,episode:1,runtimeMinutes:26},f=fixture();
+ f[root+'/xmre.php']={body:'<li><a href="/tAbcd1"><strong>Fleabag</strong> (2016)</a></li>'};
+ f[root+'/tAbcd1']={body:nonce+'<div class="marl"><h1>Fleabag (2016)</h1></div><div id="seon" data-id="123"></div><button data-season="1">1</button>'};
+ f[root+'/fixture-season']={body:'<div class="seho"><span class="sea">01</span><span>Season 1</span><h1><a href="/eAbcd1">Episode 1</a></h1></div>'};
+ f[root+'/eAbcd1']={body:'<div id="wai"><a href="'+root+'/tAbcd1?s=1">Fleabag S1</a></div><div class="marl"><h1>Fleabag S1, E1 - Episode 1</h1></div>'+parent.slice(parent.indexOf('<a href='))};
+ f[wrapper]={body:'<title>Fleabag.S01E01.720p.WEB-DL.mp4</title><iframe src="'+embed+'"></iframe>'};f[file]={body:media(1980),mime:'video/mp4'};
+ const fetcher=fixtureFetch(f);
+ const run=async options=>{const http=createHttp({fetchImpl:async(url,o)=>{const season=url===root+'/xmre.php'&&o.body==='s=1&t=123';const response=await fetcher(season?root+'/fixture-season':url,o);return{...response,url};}});
+  try{const [row]=await scanGoojara(http,tv,options);return{row,video:row&&await probe(http,row)};}finally{http.close();}};
+ const plain=await run();assert.equal(plain.row.identity.runtimeMinutes,26);assert.equal(plain.row.identity.runtimeBasis,undefined);assert.equal(plain.video.downloadable,true);
+ const own=await run({loadSeason:async()=>({seasonReleaseYear:2016,runtimeMinutes:33})});
+ assert.equal(own.row.durationTolerance,0.1);assert.equal(own.row.identity.runtimeMinutes,33);assert.equal(own.row.identity.runtimeBasis,'episode');assert.equal(own.video.downloadable,true);
+ const wrong=await run({loadSeason:async()=>({seasonReleaseYear:2016,runtimeMinutes:26})});assert.equal(wrong.row.identity.runtimeBasis,'episode');assert.equal(wrong.video,null);
+ const failed=await run({loadSeason:async()=>{throw Error('TMDB down');}});assert.equal(failed.row.identity.runtimeBasis,undefined);assert.equal(failed.video.downloadable,true);
+ // The wide window still has an end: a 26-min show value never admits a 40-min file.
+ f[file]={body:media(2400),mime:'video/mp4'};assert.equal((await run()).video,null);
+ let movieCalls=0;const http=createHttp({fetchImpl:fixtureFetch(fixture())});
+ try{const [row]=await scanGoojara(http,target,{loadSeason:async()=>{movieCalls++;return{runtimeMinutes:1};}});assert.equal(row.durationTolerance,0.1);assert.equal(row.identity,target);assert.equal(movieCalls,0);}finally{http.close();}
+});
+
 test('Goojara: dönen wootly yönlendirmesi yalnız ağ hatasında bir kez yenilenir; çalışan düğüm döner, HTTP yanıtı ve başka kaynak tekrar edilmez',async()=>{
  const live='https://live.cdn.test/movie.mp4',dead='https://dead.cdn.test/movie.mp4',denied='https://denied.cdn.test/movie.mp4',html='https://html.cdn.test/movie.mp4';
  const candidate={url:source,headers:{Referer:'https://web.wootly.ch/'},source:'Goojara',identity:target,filename:'The.Matrix.1999.720p.WEB-DL.mp4',requireDuration:true,durationTolerance:0.1,subtitles:[]};

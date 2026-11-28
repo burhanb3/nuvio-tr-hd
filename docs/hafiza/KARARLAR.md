@@ -2,6 +2,22 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 28 Kasım 2026 — 2.0.7 dizi bölümü süre penceresi
+
+- **Sıkı ±%10 süre penceresi dizide yalnız bölümün kendi süresiyle uygulanır.**
+  - TV hedefinin `runtimeMinutes` değeri `episode_run_time[0]`, yani dizinin genel bölüm süresidir. Pilot ve final bundan %10'dan fazla sapabilir.
+  - `probe.cjs` sıkı pencereyi film için veya `identity.runtimeBasis === 'episode'` olan dizi bölümü için uygular. Diğer dizi adayları geniş pencereyi (0,7–1,35) alır.
+  - `runtimeBasis:'episode'` değerini yalnız TMDB sezon yanıtından bölüm süresini okuyan kaynak koyar: Goojara ve MoviesDrive'ın 2+ sezon yolu.
+  - Geniş pencere kimlik denetimi değildir; dizi adı, sezon ve bölüm eşleşmesi kaynakların kendi kurallarıyla aynen sürer.
+- **Archive ve Waploaded için ayrı sıkı istisna konmadı.**
+  - Archive'da 0,1 yalnız zayıf bağlamalarda (yıl başlıkta, yerel ad, takma ad, kimlik-yıl) verilir. Bu yüzden genişleme orada kimlik riskini artırabilir.
+  - 14 bölümlük TV kapsamında yalnız-geniş-pencereyle kabul edilen satırlar sarmalayıcıyla sayıldı. Hepsi HDRezka'dandı (Stranger Things S5E2, ×1,206). Aynı süre DiziBak'ın bağımsız dosyasında da vardı. Archive ve Waploaded'dan böyle satır yoktu.
+  - **Tetikleyici:** Archive veya Waploaded'dan yalnız geniş pencereyle gelen bir dizi satırı yanlış bölüm/dizi çıkarsa o kaynak için sıkı pencere geri konur.
+- **Upstream kilidi ana dal `6a4c781`'e taşındı.** 6 dosya farkı okundu:
+  - Usenet kaynak grubu, profil önyüklemesi, iOS MPV'de bir Vulkan seçeneğinin kaldırılması, Android ses eşlemeli altyazı.
+  - 17 ABI denetimi geçti. Sürüm etiketi değişmedi.
+- **SeiCode 1. sezon boşluğu hata değil.** Detay yanıtı yalnız sitenin barındırdığı sezonları listeliyor (Solo Leveling yalnız 2, Jujutsu Kaisen yalnız 3). Frieren ve Death Note aramada yok. Sezon eşleme kuralı değişmedi.
+
 ## 26 Kasım 2026 — 2.0.6 dizi kapsamı ve JetFilmizle altyazılı sekme
 
 - **JetFilmizle "Türkçe Altyazılı Orijinal Ses" Gold dosyaları eklenir, Türkçe altyazı ölçülmüş sayılmaz.** Sekme etiketi DiziBox'taki gibi `burnedSubtitleBasis:'site-label'` ile taşınır; `embeddedSubtitleLanguages` bunu TR saymaz, sıralamada gömülü TR puanı almaz, dış TR altyazılar yine eklenir. Ses dili iddiası `originalLanguage`; yalnız probe'un okuduğu ses izi ölçülmüş gösterilir. Neden: örneklemde yeni film eklemiyor (altyazılı Gold'u olan her filmde dublaj Gold da var) ama dublaj satırı çoğunlukla 360p iken altyazılı satır özgün sesli 1080p verebiliyor (Matrix 3,12 GB). Aynı worker dosyası iki sekmede çıkarsa çelişen iddia yerine yalnız dublaj satırı kalır. Ayrı ayar eklenmedi; `jetfilmizleEnabled` ikisini birlikte açar/kapatır.

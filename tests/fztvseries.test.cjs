@@ -90,3 +90,13 @@ test('FzTvSeries: aynalar başarısızsa ya da yedek başka alandaysa probe null
    try{assert.equal(await probe(http,c),null);if(expected===0)assert.ok(!calls.some(x=>x.url.includes('other.test')));}finally{http.close();}
  }
 });
+test('Dizi bölümü: yalnız dizinin genel süresi biliniyorsa sıkı %10 yerine geniş pencere; bölümün kendi süresi ve film sıkı kalır',async()=>{
+ // Show value 43 min; a 54-min pilot (x1.26), outside the strict 10% window.
+ const candidate={url:first,filename:'x.mp4',source:'FzTvSeries',headers:{},subtitles:[],identity:target,requireDuration:true,durationTolerance:0.1,requireVideoDimensions:true};
+ const run=async(c,seconds)=>{const http=createHttp({fetchImpl:fixtureFetch({[first]:{body:media(seconds),mime:'video/mp4'}})});try{return await probe(http,c);}finally{http.close();}};
+ assert.equal((await run(candidate,3240)).downloadable,true);
+ assert.equal(await run(candidate,3600),null);
+ assert.equal(await run({...candidate,identity:{...target,runtimeBasis:'episode'}},3240),null);
+ assert.equal((await run({...candidate,identity:{...target,runtimeMinutes:54,runtimeBasis:'episode'}},3240)).downloadable,true);
+ assert.equal(await run({...candidate,identity:{...target,type:'movie',season:null,episode:null}},3240),null);
+});
