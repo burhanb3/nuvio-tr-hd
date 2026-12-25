@@ -1,6 +1,7 @@
 # Sonraki işler
 
-- Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
+- **Windows Desktop `1.1.45` (26 Aralık 2026):** Kullanıcı açık eski `D:\Nuvio\Nuvio.exe` yerine masaüstündeki (`OneDrive\Masaüstü\Nuvio TR HD.lnk`) veya Başlat menüsündeki **`Nuvio TR HD`** kısayolundan açıp **Six Feet Under S01E02** ve **Harry Potter (2026) S01E01** kaynak ekranında üstteki **yenile** düğmesiyle kontrol etmeli. Penceresiz Java 25 + QuickJS motoru 7 ve 16 akış döndürdü; gerçek UI ekranı, tam oynatma ve tam indirme henüz denenmedi. Nuvio Desktop yeniden güncellenirse yeni JAR SHA-256 için yama yeniden incelenmeli.
+- Son durum (12 Kasım): eski `1.1.35` yerel düzeltmesinin yerini `DesktopFix-1.1.45` aldı.
 
 ## 2.0.13 — 25 Aralık 2026
 

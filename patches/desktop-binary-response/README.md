@@ -17,12 +17,19 @@ vermeyen sunucu testi JVM başlangıcı dahil yaklaşık 11,4 saniyede sonlandı
 
 ## Uygulama sınırı
 
-Bu kaynaklar yalnız SHA-256 değeri aşağıdaki olan kurulum JAR'ından düzeltilmiş
+Bu kaynaklar yalnız SHA-256 değeri aşağıdaki incelenen kurulum JAR'larından düzeltilmiş
 bir kopya üretir. Başka sürüm veya derleme reddedilir.
 
 ```text
-c96931a3aac6572b45db5655738cfbd325cd718cf8438cfd20fe53e1787e7933
+1.1.35: c96931a3aac6572b45db5655738cfbd325cd718cf8438cfd20fe53e1787e7933
+1.1.45: bc1f95b99a314367831e911b06df43bce71b8ff714df636ce858da7694ec88fd
 ```
+
+*(1.1.45 derlemesi Java 25 / sınıf sürümü 69 kullanır; `PatchDesktopJar` JDK 21'in
+dahili ASM okuyucusu için yalnızca okuma/yazma sırasında ana sürüm baytını
+koruyarak yama üretir ve üretilen JAR Nuvio'nun gömülü Java 25.0.5.1 motorunda
+penceresiz doğrulandı: 131.072/131.072 byte 0 fark, 10.006 ms çağrı sınırı,
+Six Feet Under S01E02 7 akış / 12,3 sn, Harry Potter 2026 S01E01 16 akış / 9,0 sn.)*
 
 `BinaryResponseFix` yanıtın sınırlı ham byte'larını ve charset ile çözülen metni
 birlikte tutar. Bytecode düzenlemesi yalnız `httpRequestRaw` coroutine sınıfında

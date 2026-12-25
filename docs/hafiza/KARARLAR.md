@@ -1,5 +1,6 @@
 # Tasarım kararları
 
+- **26 Aralık 2026 — Windows Desktop `1.1.45` (Java 25) yerel düzeltme kopyası:** Orijinal `D:\Nuvio` kurulumuna dokunulmaz; kullanıcı klasöründe (`%LOCALAPPDATA%\NuvioTRHD\DesktopFix-1.1.45`) yalnız incelenen `1.1.45` SHA-256 (`bc1f95b9...ec88fd`) JAR'ından yamalı kopya üretilir ve `Start-NuvioTRHD.ps1` SHA doğrulamasıyla başlatılır. `PatchDesktopJar` Java 25 (major 69) sınıfını JDK 21 ASM ile okurken ana sürüm baytını geçici 65 yapıp çıktıda 69'a geri yazar; çıktı Nuvio'nun gömülü Java 25.0.5.1 çalışma zamanında gerçek QuickJS eklenti yürütmesiyle doğrulanmıştır.
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
 ## 25 Aralık 2026 — 2.0.13 Internet Archive TV bölüm doğrulaması ve MoviesDrive 480p önceliği

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $taskExe = Join-Path $PSScriptRoot 'Nuvio TR HD.exe'
 $taskJar = Join-Path $PSScriptRoot 'app\composeApp-desktop-http-fixed.jar'
 $taskCfg = Join-Path $PSScriptRoot 'app\Nuvio TR HD.cfg'
-$taskExpectedHash = '0602C8471D075842341AC91EBBB417EB471C25240806FB62792B00679C0AD6CD'
+$taskExpectedHash = '5AAF7AB784290034C109A840776F9D627362D3C7FA68DCE6E5523524D6FB4FA6'
 
 function Write-LaunchState([string]$State) {
     try {
