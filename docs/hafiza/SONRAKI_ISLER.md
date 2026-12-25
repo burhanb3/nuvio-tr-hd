@@ -2,6 +2,14 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.11 — 25 Aralık 2026
+
+1. **Telefonda kontrol edilmesi gerekenler (henüz fiziksel cihazda denenmedi):**
+   - Depoyu yenileyip ayarlarda `Tanı · 2.0.11` görüldüğünü ve **"Türkçe altyazı bulunamazsa"** ayarının **"Videoyu göster; TR altyazı yok bilgisini yaz"** (varsayılan) konumunda olduğunu doğrulayın (Harry Potter 2026 S01E01 için henüz hiçbir açık serviste Türkçe altyazı yayımlanmadığından "Videoyu gizle" seçiliyse tüm 12 kaynak gizlenir).
+   - **Harry Potter (2026) S01E01:** `Nuvio TR HD · HDRezka` taramasının açık olduğundan emin olun; `0,16 GB – 1,21 GB` küçük MP4'ler (`HDRezka`), `1,38 GB – 7,47 GB` MKV'ler (`MoviesDrive` / `4KHDHub`) ve `Hızlı İzle · DiziBox` 1080p Türkçe altyazılı HLS akışının geldiği kontrol edilmeli.
+   - **Paris, Texas (yeniden indirerek test):** `FzMovies` (360p/720p), `Archive` (480p/1080p/2160p) veya `HDRezka` indirildiğinde HTTP #1 altyazısının (`anoXmous` / `[YTS.MX]` / `Tigole · Yakın senkron`) ve 4 ayrı zamanlama kümesinin gerçek cihazda senkron oturduğu kontrol edilmeli.
+   - **Six Feet Under 1x2:** `HDRezka` (4 küçük MP4 + `SENKRON` / `Yakın senkron` HTTP #1) ve `Goojara` (`OpenSubtitles 03 · Süre/sürüm senkronu`) denenmeli; Goojara dönen CDN düğümü zaman aşımına düşerse üstteki yenile düğmesine bir kez basılmalı.
+
 ## 2.0.10 — 25 Aralık 2026
 
 1. **Telefonda doğrulanması gerekenler (henüz fiziksel cihazda denenmedi):**

@@ -114,8 +114,9 @@ async function fetchSubtitlePayload(http, url, headers, language, options = {}) 
     const anchors = cueAnchors(cues);
     const firstCue = anchors.length ? anchors[0] : 0;
     const lastCue = cues.length ? cues[cues.length - 1].end : lastCueSeconds(text);
-    const span = anchors.length >= 2 ? Math.max(0, anchors[anchors.length - 1] - firstCue) : 0;
-    return { url: result.url, format, firstCue, lastCue, span, contentKey: bytes.length + ':' + fingerprint, anchors, cues };
+    const lastAnchor = anchors.length ? anchors[anchors.length - 1] : lastCue;
+    const span = anchors.length >= 2 ? Math.max(0, lastAnchor - firstCue) : 0;
+    return { url: result.url, format, firstCue, lastCue, lastAnchor, span, contentKey: bytes.length + ':' + fingerprint, anchors, cues };
   }, language));
   return http.subtitleCache.get(key);
 }
@@ -166,20 +167,22 @@ async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
     const languageName = language === 'tr' ? 'Türkçe' : 'İngilizce';
     return { url: result.url, language, name: `${languageName} · ${format.toUpperCase()}${provider} · ${String(sub._ordinal || index + 1).padStart(2, '0')} · ${release}${fps}${label}`,
       _contentKey: result.contentKey,
-      ...(options.keepMeta ? { _payloadKey: url + JSON.stringify(headers), _scope: sub._scope, _subtitleProvider: sub._subtitleProvider, _release: release, _firstCue: result.firstCue, _lastCue: result.lastCue, _span: result.span, _fps: Number(sub.fpsMilli) > 0 ? Number(sub.fpsMilli) / 1000 : null } : {}),
+      ...(options.keepMeta ? { _payloadKey: url + JSON.stringify(headers), _scope: sub._scope, _subtitleProvider: sub._subtitleProvider, _release: release, _firstCue: result.firstCue, _lastCue: result.lastCue, _lastAnchor: result.lastAnchor, _span: result.span, _fps: Number(sub.fpsMilli) > 0 ? Number(sub.fpsMilli) / 1000 : null } : {}),
       ...(options.keepScore ? { _score: match?.score || 90 } : {}), ...(Object.keys(headers).length ? { headers } : {}) };
   };
   const tracks = [], collected = new Set(), langCounts = { tr: 0, en: 0 };
+  const langLimit = lang => lang === 'tr' ? (Number(options.maxTr) || 4) : 4;
+  const maxTotal = langLimit('tr') + 4;
   const acceptTrack = track => {
-    if (!track || collected.has(track._contentKey) || langCounts[track.language] >= 4) return;
+    if (!track || collected.has(track._contentKey) || langCounts[track.language] >= langLimit(track.language)) return;
     collected.add(track._contentKey); langCounts[track.language]++; tracks.push(track);
     // Keep a validated fast track even if another body in the same batch stalls.
     if (options.onTrack) options.onTrack(track);
   };
   // Try later alternatives when an earlier URL is broken. Stop after four
-  // distinct valid bodies per language, instead of waiting on every subtitle in a release.
-  for (let offset = 0; offset < selected.length && tracks.length < 8 && !http.expired(); offset += 3) {
-    const batch = selected.slice(offset, offset + 3).filter(sub => langCounts[subtitleLanguage(sub.language || sub.lang || sub.lang_code)] < 4);
+  // distinct valid bodies per language (or maxTr for sync pool), instead of waiting on every subtitle in a release.
+  for (let offset = 0; offset < selected.length && tracks.length < maxTotal && !http.expired(); offset += 3) {
+    const batch = selected.slice(offset, offset + 3).filter(sub => langCounts[subtitleLanguage(sub.language || sub.lang || sub.lang_code)] < langLimit(subtitleLanguage(sub.language || sub.lang || sub.lang_code)));
     if (!batch.length) continue;
     await mapLimit(batch, 3, async (sub, index) => acceptTrack(await loadTrack(sub, offset + index)));
   }

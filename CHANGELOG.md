@@ -1,5 +1,17 @@
 # Sürüm notları
 
+## 2.0.11 — 25 Aralık 2026
+
+- **Yeni çıkan 2026 yapımları için küçük boyutlu indirilebilir MP4 kaynakları (`HDRezka`), R2 kopya temizliği ve mobil bütçe:**
+  - **HDRezka (`src/providers/hdrezka.cjs`):** Yeni yayına giren güncel yıl prömiyerlerinde (ör. Harry Potter 2026) Rezka sayfasında henüz IMDb puan rozeti eklenmemiş olsa bile kanonik URL, özgün başlık, yayın yılı ve (dizilerde) 1. sezon + kesin bölüm listesi eşleşiyorsa kaynak kabul edilir; çelişen IMDb veya eski yapımlarda eksik IMDb reddedilmeye devam eder. Harry Potter (2026) S01E01 için `0,16 GB (240p)`, `0,28 GB (360p)`, `0,51 GB (480p)` ve `1,21 GB (720p)` indirilebilir MP4 + eşlenmiş EN VTT açıldı.
+  - **Aynı dosya aynalarının tekilleştirilmesi (`src/core.cjs`):** `4KHDHub` ve `MoviesDrive` üzerindeki FSL/FSLv2 R2 aynalarının aynı boyut/piksel/süreli MKV'yi iki kez listelemesi giderildi (doğrudan `.mkv` URL köprü takma adına tercih edilir). `4KHDHub` dizi bütçesi 8 sn → 10 sn çıkarıldı.
+- **İndirme ve çevrimiçi izlemede altyazı senkronizasyonunun 5 kritik hatası giderildi (`src/core.cjs`, `src/subtitles.cjs`, `src/subtitle-sync.cjs`):**
+  - **Gerçek ölçülen sapmaya göre HTTP sıralaması:** `syncPairSubtitles` artık yalnız `<=0,45 sn` olanları değil, tüm hizalanan HTTP Türkçe altyazıları gerçek ölçülen sapmaya göre puanlar (`Yakın senkron` ≤1,5 sn -> 95; >12 sn kayıklar ≤52). Böylece Nuvio çevrimdışı indirmelerinde (`memory://` indirilmez) Six Feet Under S01E02 (`-0,6 sn`) ve Paris, Texas `HDRezka` (`Tigole`) gibi en yakın gerçek HTTP altyazı 1. sıraya oturur.
+  - **Senkron öncesi TR havuzu 4 → 8:** `loadSubtitles` ve `acceptBatch` senkron öncesi 8 farklı Türkçe gövdeye kadar değerlendirir; dosya adı puanında 5. sırada kalan gerçek senkron altyazılar senkron motorundan önce elenmez (sonuçta yine en iyi 4 farklı kümeli HTTP + gerekirse 1 `memory:// SENKRON` sunulur).
+  - **Bozuk `span` oylaması ve zaman aşımı düzeltmesi:** `computeNormalSpan` artık benzersiz `_contentKey` üzerinden hesaplanır (aynı bozuk altyazının birden fazla akışta tekrarlanıp gerçek 23,976 FPS altyazılara `-35` puan kestirmesi giderildi) ve bellek içi `finalizePairsSync` / `syncPairSubtitles` 24 sn zaman aşımına düşen aramalarda da çalışır (`runFinalSync`).
+  - **Reklam/çevirmen satırından bağımsız küme ayrımı (`_lastAnchor`):** `sameTimingCluster` artık dosya sonundaki reklam/çevirmen satırını değil son gerçek diyalog zamanını (`_lastAnchor`) karşılaştırır; `OpenSubtitles` ve `SubSense` aynı sürüm kopyaları 4 HTTP slotunu boşa harcamaz.
+- 428 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.10 — 25 Aralık 2026
 
 - **Yeni çıkan 2026 yapımları (ör. Harry Potter 2026 dizisi) ve alan adı değişen sağlayıcılar için 5 kapsam düzeltmesi:**

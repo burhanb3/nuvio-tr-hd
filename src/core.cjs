@@ -29,9 +29,16 @@ function formatResults(completed, settings, target) {
   const maximum = Math.max(3, Math.min(20, Number(settings.maxResults) || 20));
   const files = new Map(), distinct = [];
   for (const pair of completed) {
-    const v=pair.video, key=v.downloadable&&v.videoHash&&v.size ? `${v.videoHash}:${v.size}:${v.dimensions?.width}x${v.dimensions?.height}` : null;
+    const v=pair.video;
+    const dedupeId = v.videoHash || (v.duration > 0 && v.dimensions ? `${Math.round(v.duration)}:${pair.candidate.source}` : null);
+    const key=v.downloadable&&dedupeId&&v.size ? `${dedupeId}:${v.size}:${v.dimensions?.width}x${v.dimensions?.height}` : null;
     const previous=key&&files.get(key);
     if(previous) {
+      // Prefer a direct .mkv/.mp4 URL over a bridge alias when two mirrors serve the identical file.
+      if (previous.candidate.downloadAlias && !pair.candidate.downloadAlias && /\.(mkv|mp4)(?:$|[?#])/i.test(v.url)) {
+        previous.video = v;
+        previous.candidate = { ...pair.candidate, burnedSubtitleLanguage: previous.candidate.burnedSubtitleLanguage || pair.candidate.burnedSubtitleLanguage, burnedSubtitleBasis: previous.candidate.burnedSubtitleBasis || pair.candidate.burnedSubtitleBasis };
+      }
       const tracks=new Map();
       for(const sub of [...previous.subtitles,...pair.subtitles].sort((a,b)=>(b._score||0)-(a._score||0)))if(!tracks.has(subtitleKey(sub)))tracks.set(subtitleKey(sub),sub);
       previous.subtitles=selectSubtitles([...tracks.values()]);
@@ -112,13 +119,20 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
       let scheduleDeadline;
       let profileBridgeReady = false;
       const renderSettings = () => ({ ...settings, hlsProfileBridgeReady: profileBridgeReady });
+      let finalized = false;
+      const runFinalSync = async () => {
+        if (finalized) return;
+        finalized = true;
+        try { await finalizePairsSync(availablePairs()); } catch {}
+      };
       const searchTimeout = new Promise(resolve => {
         scheduleDeadline = end => {
           http.shortenDeadline(end);
           scheduler.cancel(timer);
           timer = scheduler.schedule(() => {
             report.reason = 'deadline';
-            resolve(target ? formatResults(availablePairs(), renderSettings(), target) : []);
+            if (!target) { resolve([]); return; }
+            void runFinalSync().then(() => resolve(formatResults(availablePairs(), renderSettings(), target)));
           }, end - Date.now());
         };
         scheduleDeadline(started + totalBudgetMs);
@@ -168,7 +182,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         return Math.abs(vFps - tFps) < 0.8;
       };
       const syncPairSubtitles = async (pair, ctx = {}) => {
-        if (settings.autoSyncSubtitles === false || http.expired()) return;
+        if (settings.autoSyncSubtitles === false) return;
         const pool = Array.isArray(pair._pool) && pair._pool.length ? pair._pool : pair.subtitles;
         const trTracks = pool.filter(s => s.language === 'tr' && !s._syntheticSync);
         if (!trTracks.length) return;
@@ -187,7 +201,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         const strongEn = enPool.find(s => s._scope === 'paired') || enPool.find(s => (s._score || 0) >= 95);
         if (strongEn) ref = await loadEnRef(strongEn, false);
         // Priority 2: single-VTT HLS subtitle track from the stream itself
-        if (!ref) {
+        if (!ref && !http.expired()) {
           const hlsRef = await loadHlsReference(pair.candidate, pair.video);
           if (hlsRef) ref = { ...hlsRef, estimated: false };
         }
@@ -204,13 +218,13 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             .sort((a, b) => Math.abs(a._lastCue - expectedLast) - Math.abs(b._lastCue - expectedLast))[0];
           if (cutEn) ref = await loadEnRef(cutEn, true);
         }
-        if (!ref || http.expired()) return;
+        if (!ref) return;
         if (!http.syncCache) http.syncCache = new Map();
         if (!http.syncRetimedCache) http.syncRetimedCache = new Map();
         let hasAlreadySynced = false;
         let bestFix = null;
         const updated = pool.filter(s => !s._syntheticSync).map(s => ({ ...s }));
-        const stripSuffix = name => name.replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir|Tam sürüm eşleşmesi|Senkron doğrulandı|Süre\/sürüm senkronu)$/i, '');
+        const stripSuffix = name => name.replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir|Tam sürüm eşleşmesi|Senkron doğrulandı|Süre\/sürüm senkronu|Yakın senkron)$/i, '');
         for (let i = 0; i < updated.length; i++) {
           const track = updated[i];
           if (track.language !== 'tr' || !track._payloadKey) continue;
@@ -229,6 +243,23 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             const boost = ref.estimated ? 92 : 98;
             updated[i] = { ...track, _score: Math.max(track._score || 0, boost), name: `${stripSuffix(track.name)} · ${label}` };
           } else {
+            // Rank every HTTP track by its real measured sync distance so offline
+            // downloads always pick the closest actual HTTP subtitle at #1 instead
+            // of a +60s shifted file that happened to match a filename keyword.
+            const err = Math.abs(fit.offset) + fit.driftEnd + Math.max(0, (fit.quarterDrift || 0) - 0.5);
+            let measuredScore = track._score || 50;
+            let suffix = null;
+            if (err <= 1.5 && fit.driftEnd <= 1.0 && !fit.segments) {
+              measuredScore = Math.max(measuredScore, ref.estimated ? 88 : 95);
+              suffix = 'Yakın senkron';
+            } else if (err <= 4.0 && fit.driftEnd <= 2.0) {
+              measuredScore = Math.max(measuredScore, 84);
+            } else if (err <= 12.0 && fit.driftEnd <= 3.0) {
+              measuredScore = Math.min(Math.max(measuredScore, 70), 76);
+            } else {
+              measuredScore = Math.min(measuredScore, 52);
+            }
+            updated[i] = { ...track, _score: measuredScore, ...(suffix ? { name: `${stripSuffix(track.name)} · ${suffix}` } : {}) };
             const rankScore = fit.inlierRatio * 0.6 + fit.tightRatio * 0.4 - Math.min(0.15, fit.medianErr * 0.2) - (track._brokenSpan ? 0.35 : 0);
             if (!bestFix || rankScore > bestFix.rankScore) {
               bestFix = { track, payload, fit, alignKey, rankScore };
@@ -258,10 +289,13 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         pair.subtitles = selectSubtitles(updated);
       };
       const finalizePairsSync = async (pairs) => {
-        if (!pairs.length || http.expired()) return;
-        // 1. Learn normal dialogue span across all already-downloaded subtitle bodies (zero extra HTTP).
-        const allTracks = [...sharedTracks.values()];
-        for (const pair of pairs) for (const t of (pair._pool || pair.subtitles)) if (t && !t._syntheticSync) allTracks.push(t);
+        if (!pairs.length) return;
+        // 1. Learn normal dialogue span across unique already-downloaded subtitle bodies (zero extra HTTP).
+        // Deduplicate by contentKey so one broken release mirrored across multiple streams cannot outvote real spans.
+        const uniqueTracks = new Map();
+        for (const t of sharedTracks.values()) if (t && !t._syntheticSync) uniqueTracks.set(t._contentKey || t.url, t);
+        for (const pair of pairs) for (const t of (pair._pool || pair.subtitles)) if (t && !t._syntheticSync) uniqueTracks.set(t._contentKey || t.url, t);
+        const allTracks = [...uniqueTracks.values()];
         const videoFps = pairs.map(p => Number(p.video?.fps)).find(f => f >= 15 && f <= 65);
         const normalSpan = computeNormalSpan(allTracks.map(t => t._span), videoFps);
         // 2. Learn movie/episode end-credits duration (video.duration - refLastCue) from strong matches.
@@ -270,10 +304,10 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           const dur = pair.video.durationSource !== 'tmdb' && pair.video.duration > 600 ? pair.video.duration : 0;
           if (!dur) continue;
           const list = pair._pool || pair.subtitles;
-          const strong = list.find(t => !t._syntheticSync && t._lastCue > 0 && (t._scope === 'paired' || (t._score || 0) >= 100)) ||
-            list.find(t => !t._syntheticSync && t._lastCue > 0 && (t._score || 0) >= 74 && (!normalSpan || Math.abs(t._span - normalSpan) / normalSpan <= 0.008));
+          const strong = list.find(t => !t._syntheticSync && (t._lastAnchor || t._lastCue) > 0 && (t._scope === 'paired' || (t._score || 0) >= 100)) ||
+            list.find(t => !t._syntheticSync && (t._lastAnchor || t._lastCue) > 0 && (t._score || 0) >= 74 && fpsCompatible(t, pair.video) && (!normalSpan || Math.abs(t._span - normalSpan) / normalSpan <= 0.008));
           if (strong) {
-            const tail = dur - strong._lastCue;
+            const tail = dur - (strong._lastAnchor || strong._lastCue);
             if (tail >= 20 && tail <= Math.min(900, dur * 0.16)) creditSamples.push(tail);
           }
         }
@@ -284,7 +318,6 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           (closeDur ? ' · Süre uyumu; senkron doğrulanmadı' : ' · Film eşleşmesi; senkron belirsiz');
         // 3. Re-score each pair with span health + credits-duration cut matching + shared already-fetched pool, then sync!
         for (const pair of pairs) {
-          if (http.expired()) break;
           const baseList = (pair._pool || pair.subtitles).filter(s => !s._syntheticSync);
           if (!baseList.length) continue;
           const byKey = new Map();
@@ -309,7 +342,12 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           for (const track of byKey.values()) {
             let score = track._baseScore;
             let brokenSpan = false;
-            if (track._scope !== 'paired' && normalSpan > 1200 && track._span > 0) {
+            const explicitPalOn24 = is24 && track._fps >= 24.8 && track._fps <= 25.2;
+            const explicit24OnPal = vFps >= 24.8 && vFps <= 25.2 && track._fps >= 23.5 && track._fps <= 24.5;
+            if (track._scope !== 'paired' && (explicitPalOn24 || explicit24OnPal)) {
+              score -= 28;
+              brokenSpan = true;
+            } else if (track._scope !== 'paired' && normalSpan > 1200 && track._span > 0) {
               const ratio = track._span / normalSpan;
               if (is24 && ratio >= 0.945 && ratio <= 0.968) {
                 // Unlabeled 25fps subtitle on a 23.976/24fps video (~330s drift on a 2h film)
@@ -321,8 +359,9 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
                 brokenSpan = true;
               }
             }
-            if (track._scope !== 'paired' && expectedLast !== null && track._lastCue > 0 && !brokenSpan) {
-              const diff = Math.abs(track._lastCue - expectedLast);
+            const trackLast = track._lastAnchor || track._lastCue;
+            if (track._scope !== 'paired' && expectedLast !== null && trackLast > 0 && !brokenSpan) {
+              const diff = Math.abs(trackLast - expectedLast);
               if (diff <= 8) score += 14;
               else if (diff <= 18) score += 7;
               else if (diff >= 40) score -= 16;
@@ -406,13 +445,14 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if(!strong&&generalCount[language]>=generalLimit){deferred.push(sub);return false;}
             const service=language+' '+new URL(url).origin;
             if(!strong&&!finalPass&&(serviceCounts.get(service)||0)>=4){deferred.push(sub);return false;}
-            const existing=pair.subtitles.filter(s=>s.language===language);
-            if(existing.length===4&&sub._match.score<=(existing[3]._score||0))return false;
+            const existing=(pair._pool||pair.subtitles).filter(s=>s.language===language&&!s._syntheticSync);
+            const cap = language === 'tr' && settings.autoSyncSubtitles !== false ? 8 : 4;
+            if(existing.length>=cap&&sub._match.score<=(existing[cap-1]?._score||0))return false;
             scheduled.add(key);totalCount++;counts[language]++;if(!strong)generalCount[language]++;serviceCounts.set(service,(serviceCounts.get(service)||0)+1);return true;
           });
           if(entries.length){
             await loadSubtitles(http,{...candidate,subtitles:entries},target,allowHttp,
-              {keepScore:true,keepMeta:true,onTrack:acceptTrack,tmdbDuration,videoDuration:video.durationSource==='tmdb'?undefined:video.duration});
+              {keepScore:true,keepMeta:true,maxTr:settings.autoSyncSubtitles!==false?8:4,onTrack:acceptTrack,tmdbDuration,videoDuration:video.durationSource==='tmdb'?undefined:video.duration});
             for(const sub of entries){
               if(!failedFast(safeUrl(sub.url,candidate.subtitleBase,allowHttp)))continue;
               const language=subtitleLanguage(sub.language||sub.lang||sub.lang_code);counts[language]--;if(sub._match.score<90)generalCount[language]--;
@@ -507,9 +547,9 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
               }});
             const pushHdHub = () => {
               if (filesLane && adapters.scanHdHub && settings.hdhubEnabled !== false && !sourceFactories.some(s => s.name === '4KHDHub / HubCloud')) sourceJobs.push({ name: '4KHDHub / HubCloud', run: async () => {
-                // Films need a 10 s window when multiple HubCloud releases resolve
-                // concurrently; TV keeps its 8 s scope in the first slot group.
-                const sourceHttp = http.scope(target.type === 'movie' ? 10000 : 8000);
+                // Both films and TV need a 10 s window when multiple HubCloud
+                // releases resolve through greenmotors -> hubcloud -> gamerxyt.
+                const sourceHttp = http.scope(10000);
                 return adapters.scanHdHub(sourceHttp, target, { allowExtensionless: settings.useDownloadBridge !== false, onCandidates: candidates => acceptCandidates(candidates, true),
                   loadPosters: () => resolvePosterPaths(sourceHttp, target, tmdbApiKey) });
               } });
@@ -622,7 +662,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
               candidate => processCandidate(candidate).catch(() => reject('candidate_error'))));
           });
           await Promise.all(pending);
-          await finalizePairsSync(completed);
+          await runFinalSync();
           return formatResults(availablePairs(), renderSettings(), target);
         } catch { report.reason = 'internal_error'; return target ? formatResults(availablePairs(), renderSettings(), target) : []; }
       };

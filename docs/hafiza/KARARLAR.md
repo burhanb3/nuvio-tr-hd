@@ -2,6 +2,12 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.11 HDRezka güncel prömiyer kuralı ve ölçülen sapma tabanlı HTTP altyazı sıralaması
+
+- **HDRezka'da IMDb rozeti olmayan yeni prömiyerler yalnız güncel/gelecek yıl + (dizilerde) 1. sezon + kanonik URL/özgün başlık/yıl eşleşmesiyle kabul edilir (`identityConfidence: 90`).** Eski yıllardaki IMDb'siz sayfalar ve çelişen IMDb bağlantıları hâlâ reddedilir.
+- **HTTP altyazı sıralaması senkron ölçümü sonrası gerçek sapmaya (`|offset| + driftEnd + quarterDrift`) göre güncellenir ve senkron öncesi TR gövde havuzu 8'e çıkarılır.** Nuvio'nun indirme motoru yalnız HTTP altyazıları kaydettiği için çevrimdışı indirmelerde 1. sıradaki HTTP altyazının gerçekten en yakın zamanlamaya sahip olması zorunludur.
+- **`finalizePairsSync` yalnız bellek içi çalıştığından `searchTimeout` anında da (`runFinalSync`) yürütülür ve `computeNormalSpan` benzersiz `_contentKey` kümesiyle hesaplanır.** Böylece zaman aşımı veya aynı bozuk dosyanın tekrarları senkron oylamasını bozmaz.
+
 ## 25 Aralık 2026 — 2.0.10 alan adı geçiş direnci, MoviesDrive FSLv2/alt-başlık, DiziBox yeni dizi yılı ve FilmEkseni TV
 
 - **Aynı-yayıncı alan adı geçişi yalnız sabit izinli TLD kümesiyle izlenir (`hdhubOrigin`, `jetOrigin`).** Sabit tek origin denetimi yayıncının `.one -> .lol` veya `.app -> .uk` geçişinde sağlayıcıyı tamamen kırıyordu; yabancı alan adlarına yönlendirme yine reddedilir.

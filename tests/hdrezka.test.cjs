@@ -86,3 +86,16 @@ test('HDRezka: ücretsiz düz 4K etiketi atlanmaz; 4K kararı dosyanın gerçek 
  const f=fixture();f[root+'/ajax/fixture']={json:{success:true,premium_content:0,url:'[4K]https://stream.voidboost.one/high.mp4,[<span class="pjs-prem-quality">4K</span>]https://stream.voidboost.one/teaser.mp4'}};f['https://stream.voidboost.one/high.mp4'].body=media(8160,3840,1600);
  const http=httpFor(f);try{const rows=await scanHdRezka(http,target);assert.equal(rows.length,1);assert.equal(rows[0].claimedQuality,'2160p');assert.deepEqual((await probe(http,rows[0])).dimensions,{width:3840,height:1600});}finally{http.close();}
 });
+test('HDRezka: güncel yıl yeni prömiyerinde eksik IMDb rozeti kabul edilir; eski yıl veya çelişen IMDb reddedilir',()=>{
+ const currentYear=new Date().getUTCFullYear();
+ const premiere={...target,type:'tv',originalTitle:'New Premiere',searchTitles:['New Premiere'],year:currentYear,imdbId:'tt13918446',season:1,episode:1};
+ const url=root+'/series/fantasy/88460-new-premiere-'+currentYear+'.html';
+ const noImdb=`<meta property="og:url" content="${url}"><div class="b-post__origtitle">New Premiere / New Premiere Book 1</div><tr><td>Дата выхода:</td><td>25 Dec ${currentYear}</td></tr>`+translator;
+ assert.equal(pageIdentity(noImdb,url,premiere)?.id,'88460');
+ assert.equal(pageIdentity(noImdb,url,{...premiere,season:2}),null,'sonraki sezonda eksik IMDb kabul edilmez');
+ const oldYear=currentYear-2,oldUrl=root+'/series/fantasy/88461-old-show-'+oldYear+'.html';
+ const oldNoImdb=noImdb.replaceAll(url,oldUrl).replaceAll(String(currentYear),String(oldYear));
+ assert.equal(pageIdentity(oldNoImdb,oldUrl,{...premiere,year:oldYear}),null,'eski yılda eksik IMDb kabul edilmez');
+ const wrongImdb=noImdb+'<a href="/help/'+Buffer.from(encodeURIComponent('https://www.imdb.com/title/tt9999999/')).toString('base64')+'/">IMDb</a>';
+ assert.equal(pageIdentity(wrongImdb,url,premiere),null,'çelişen IMDb her zaman reddedilir');
+});

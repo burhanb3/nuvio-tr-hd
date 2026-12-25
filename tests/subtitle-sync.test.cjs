@@ -345,6 +345,11 @@ test('computeNormalSpan isolates 23.976/24fps span from unlabeled 25fps and trun
 
   assert.equal(sameTimingCluster({ _firstCue: 299.4, _lastCue: 8489.3 }, { _firstCue: 299.8, _lastCue: 8489.0 }), true);
   assert.equal(sameTimingCluster({ _firstCue: 299.4, _lastCue: 8489.3 }, { _firstCue: 359.4, _lastCue: 8540.3 }), false);
+  // Ad/credit cue at end inflates raw _lastCue, but _lastAnchor keeps same timing cluster deduplicated.
+  assert.equal(sameTimingCluster(
+    { _firstCue: 386.7, _lastCue: 8580.0, _lastAnchor: 8477.5 },
+    { _firstCue: 386.7, _lastCue: 8477.9, _lastAnchor: 8477.5 }
+  ), true);
 
   // 6 Turkish tracks: 3 duplicates in cluster A (299s), plus clusters B (316s), C (359s), D (390s)
   const picked = selectSubtitles([
@@ -362,4 +367,47 @@ test('computeNormalSpan isolates 23.976/24fps span from unlabeled 25fps and trun
     'https://s.test/c1.srt',
     'https://s.test/d1.srt',
   ]);
+});
+
+test('syncPairSubtitles promotes near-synced HTTP track (-0.6s) to HTTP #1 above badly shifted (+9.4s) tracks', async () => {
+  const ref = dialogueTimes(260, 7800);
+  const enSrt = makeSrt(ref);
+  const shiftedSrt = makeSrt(ref.map(t => t - 9.4));
+  const nearSrt = makeSrt(ref.map(t => t + 0.6));
+  const videoUrl = 'https://video.test/ep.mp4';
+  const fixture = {
+    'https://api.themoviedb.org/3/movie/603?api_key=test&append_to_response=external_ids,release_dates': {
+      json: { id: 603, original_title: 'The Matrix', title: 'The Matrix', release_date: '1999-03-31', runtime: 136, external_ids: { imdb_id: 'tt0133093' } },
+    },
+    [videoUrl]: { body: mp4({ durationSec: Math.round(ref[ref.length - 1] + 150) }), mime: 'video/mp4' },
+    'https://subs.test/en.srt': { body: enSrt, mime: 'text/plain' },
+    'https://subs.test/bad1.srt': { body: shiftedSrt, mime: 'text/plain' },
+    'https://subs.test/near.srt': { body: nearSrt, mime: 'text/plain' },
+  };
+  const cand = {
+    url: videoUrl,
+    filename: 'The.Matrix.1999.1080p.BluRay.x264-GROUP.mp4',
+    headers: {},
+    source: 'TestDirect',
+    identity: { tmdbId: 603, type: 'movie', originalTitle: 'The Matrix', year: 1999, imdbId: 'tt0133093' },
+    identityConfidence: 95,
+    subtitles: [
+      { url: 'https://subs.test/en.srt', language: 'en', _scope: 'paired', releaseName: 'Paired EN' },
+      // Shifted track has higher filename similarity, near track has generic name; measured sync must put near track at HTTP #1.
+      { url: 'https://subs.test/bad1.srt', language: 'tr', _scope: 'service', _identityBound: true, releaseName: 'The.Matrix.1999.1080p.BluRay.x264-GROUP.srt' },
+      { url: 'https://subs.test/near.srt', language: 'tr', _scope: 'service', _identityBound: true, releaseName: 'The.Matrix.1999.srt' },
+    ],
+  };
+  const p = createProvider({
+    tmdbKey: 'test',
+    fetchImpl: fixtureFetch(fixture),
+    settings: { autoDiscover: false, autoSubtitles: false, autoSyncSubtitles: true, catalogUrls: 'https://library.test/catalog.json' },
+    sourceFactories: [{ name: 'TestDirect', run: async () => [cand] }],
+  });
+  const streams = await p.getStreams(603, 'movie');
+  const tr = streams[0].subtitles.filter(s => s.language === 'tr');
+  assert.equal(tr[0].url.startsWith('memory://'), true, 'SENKRON memory:// track should be #0 for online MPV');
+  assert.equal(tr[1].url, 'https://subs.test/near.srt', 'near-synced (-0.6s) HTTP track must be HTTP #1 for offline downloads');
+  assert.match(tr[1].name, /Yakın senkron/);
+  assert.equal(tr[2].url, 'https://subs.test/bad1.srt');
 });

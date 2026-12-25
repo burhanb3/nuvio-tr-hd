@@ -31,7 +31,12 @@ function pageIdentity(html,url,target){
     let address=a.href;const encoded=address.match(/^\/help\/([A-Za-z0-9+/=]{8,600})\/$/)?.[1];
     try{if(encoded)address=decodeURIComponent(atob(encoded));const u=new URL(address);if(['imdb.com','www.imdb.com'].includes(u.hostname)&&u.protocol==='https:')imdb=u.pathname.match(/^\/title\/(tt\d+)\/?$/)?.[1];}catch{}
   }
-  return original&&year===target.year&&target.imdbId&&imdb===target.imdbId?{id,original,imdb,year}:null;
+  const imdbBound=!!target.imdbId&&imdb===target.imdbId;
+  // Brand-new premieres often lack an IMDb rating badge on Rezka for the first
+  // days. Allow missing IMDb only for current/future-year premieres (Season 1
+  // for TV); any conflicting IMDb link is still strictly rejected.
+  const recentPremiere=!imdb&&year>=new Date().getUTCFullYear()&&(target.type!=='tv'||target.season===1);
+  return original&&year===target.year&&(imdbBound||recentPremiere)?{id,original,imdb:imdb||null,year}:null;
 }
 function translations(html,id,target){
   const rows=[];
@@ -109,7 +114,7 @@ async function scanHdRezka(http,target,options={}){
     }
     const data=await post({...base,...(target.type==='tv'?{season:target.season,episode:target.episode,action:'get_stream'}:{is_camrip:0,is_ads:0,is_director:0,action:'get_movie'})});
     const subtitles=pairedSubtitles(data||{},target,headers);
-    for(const variant of fileVariants(data))found.push({url:variant.url,headers,source:'HDRezka',identity:target,identityConfidence:100,
+    for(const variant of fileVariants(data))found.push({url:variant.url,headers,source:'HDRezka',identity:target,identityConfidence:binding.imdb?100:90,
       filename:syntheticFilename(target).replace(/\.mkv$/i,'.mp4'),filenameSynthetic:true,claimedQuality:variant.label,
       claimedAudioLanguages:version.language?[version.language]:[],requireDuration:true,durationTolerance:0.1,subtitles});
   }

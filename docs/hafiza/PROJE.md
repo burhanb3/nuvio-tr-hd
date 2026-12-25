@@ -2,6 +2,24 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.11 — 25 Aralık 2026: HDRezka 2026 küçük MP4'ler, R2 tekilleştirme ve 5 altyazı senkron hatası düzeltmesi
+
+Kullanıcı telefonda Harry Potter (2026) için hâlâ "yayın bulunamadı" gördüğünü, 7 GB harici daha küçük indirilebilir dosyalar istediğini, Paris, Texas indirmesinin hâlâ tam senkron olmadığını ve Six Feet Under 1x1/1x2 senkronunu kontrol etmemizi bildirdi.
+
+- **Teşhis (canlı Node):**
+  - **Harry Potter (2026) S01E01:** 2.0.10'da `4KHDHub` + `MoviesDrive` (0,63–7,47 GB) + `DiziBox` çalışıyordu ama **hiçbir kaynakta henüz Türkçe altyazı yoktu (`tr=0`)** (`subtitlePolicy='require'` açıksa tüm yayınlar gizlenir). Ayrıca `HDRezka` (`88460-garri-potter-2026-latest.html`) 240p–720p (0,16–1,21 GB) küçük MP4 + EN VTT sunmasına rağmen yeni sayfada IMDb rozeti henüz olmadığı için `pageIdentity` reddediyordu; `4KHDHub`/`MoviesDrive` R2 aynaları 5 yinelenen satır üretiyordu.
+  - **Paris, Texas & Six Feet Under S01E02 senkronu:**
+    1. `syncPairSubtitles` yalnız `alreadySynced <= 0,45 sn` olan HTTP izlerini yükseltiyordu; `-0,6 sn` sapmalı `HETeam|NTb` (SFU S01E02) veya `Tigole` (Paris, Texas HDRezka) hiç puan artışı almayıp `+9,4 sn` / `+67,3 sn` kayık HTTP izlerinin gerisinde kalıyordu.
+    2. `loadSubtitles` ve `acceptBatch` 4. TR altyazıda durduğu için `Tigole` gibi gerçek senkron HTTP adayları senkron motoruna hiç ulaşmıyordu.
+    3. `finalizePairsSync` içindeki `allTracks` tekilleştirilmediği için 6 akışta tekrarlanan tek bozuk `span` (`8090,8 sn`) `computeNormalSpan`'ı bozup tüm gerçek `8190 sn` altyazılardan `-35` puan kesiyordu.
+    4. 24 sn `searchTimeout` tetiklendiğinde `finalizePairsSync` hiç çağrılmadan sonuç dönüyordu.
+    5. `sameTimingCluster` ham `_lastCue` kullandığından sonundaki çevirmen satırı yüzünden `OpenSubtitles` ve `SubSense` aynı sürüm kopyalarını farklı küme sanıyordu.
+- **Canlı Node sonuçları (2.0.11):**
+  - **Harry Potter (2026) S01E01:** `HDRezka` 4 küçük MP4 (`0,16 GB`, `0,28 GB`, `0,51 GB`, `1,21 GB`) + `MoviesDrive` (`1,38 GB`, `7,35 GB`) + `4KHDHub` (`2,84 GB`, `4,43 GB`, `7,44 GB`, `7,47 GB`) + `DiziBox` (`1080p HLS`). Türkçe altyazı henüz hiçbir açık serviste yayımlanmadığından (`tr=0`) `subtitlePolicy` ayarı "Videoyu göster" konumunda olmalıdır.
+  - **Paris, Texas (tüm 6 indirilebilir dosya):** `Archive 480p/2160p` (`[YTS.MX]` #1 + 3 ayrı küme), `FzMovies 360p/720p` ve `Archive 1080p` (`anoXmous` #1 + `YIFY`, `LamB`, `Tigole`/`r00t`), `HDRezka` (`Tigole · Yakın senkron` HTTP #1 + 3 ayrı küme).
+  - **Six Feet Under S01E02:** `HDRezka` `[MEM] SENKRON (-0,6 sn)` + `HTTP #1 AltyazıDB HETeam|NTb · Yakın senkron (-0,6 sn)`; `Goojara` `HTTP #1 OpenSubtitles 03 · Süre/sürüm senkronu`.
+- **Testler:** 428/428 (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.10 — 25 Aralık 2026: yeni çıkan 2026 yapımları (Harry Potter 2026) ve alan adı geçişleri
 
 Kullanıcı yeni çıkan 2026 yapımlarının (özellikle HBO Harry Potter 2026 dizisi, TMDB `224377`, IMDb `tt13918446`) ve güncel yapımların çok az göründüğünü veya hiç çıkmadığını bildirdi.

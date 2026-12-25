@@ -393,8 +393,10 @@ function computeNormalSpan(spans, videoFps) {
 
 function sameTimingCluster(a, b) {
   if (!a || !b) return false;
-  if (!(a._firstCue > 0 && a._lastCue > 0 && b._firstCue > 0 && b._lastCue > 0)) return false;
-  return Math.abs(a._firstCue - b._firstCue) < 3.5 && Math.abs(a._lastCue - b._lastCue) < 3.5;
+  const aLast = a._lastAnchor > 0 ? a._lastAnchor : a._lastCue;
+  const bLast = b._lastAnchor > 0 ? b._lastAnchor : b._lastCue;
+  if (!(a._firstCue > 0 && aLast > 0 && b._firstCue > 0 && bLast > 0)) return false;
+  return Math.abs(a._firstCue - b._firstCue) < 3.5 && Math.abs(aLast - bLast) < 3.5;
 }
 
 function mapTime(t, alignment) {
