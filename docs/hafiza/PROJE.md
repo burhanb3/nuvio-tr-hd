@@ -2,6 +2,18 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.12 — 25 Aralık 2026: SubSense/SubDL düz-SRT vekil adresleri ve Harry Potter (2026) Türkçe altyazısı
+
+Kullanıcı 1x1 seçince Harry Potter (2026) kaynaklarının geldiğini, ancak Türkçe altyazının bulunmadığını bildirdi.
+
+- **Teşhis (25 açık altyazı servisi/eklentisi canlı taraması):**
+  - `SubSense` (`subsense.nepiraw.com`) Harry Potter (2026) S01E01 için zaten temiz UTF-8 **SubDL** Türkçe SRT (`724 satır`, `-0,06 sn` sapma, `alreadySynced: true`) döndürüyordu; fakat proxy URL yolu `.../api/subdl/proxy/subtitle%2F3905246-8833012.zip?season=1&episode=1...` biçiminde olduğu için `src/subtitles.cjs` ve `src/core.cjs` içindeki `/\.(zip|ass|ssa|rar)(?:\/?$|[?#])/i` filtresi tüm SubDL proxy altyazılarını daha indirmeden eliyordu.
+  - Diğer incelenenler: `OpenSubtitles v3/v3+`, `AltyazıDB`, `Gestdown` S01E01 için henüz boştu; `Wyzie` 401 anahtar istedi; `AltyaziTR` topluluk örnekleri (`beamup`/`mycodelab`) kapalı/404; `SubPool` kullanıcı API anahtarı istiyor; `TurkceAltyazi.org` yalnız POST/ZIP veriyor.
+- **Uygulama (`src/subtitles.cjs`, `src/subtitle-discovery.cjs`, `src/core.cjs`):**
+  - `isBlockedSubtitleUrl`: yalnız `^https:\/\/subsense\.nepiraw\.com\/api\/[a-z0-9-]+\/proxy\//i` adreslerini `.zip` URL ön filtresinden muaf tutar; `fetchSubtitlePayload` yine `content-type` ve `subtitleFormat` denetimiyle ham ZIP/HTML yanıtlarını reddeder. `SubSense` kaynak etiketlemesine `SubDL`/`SubSource` eklendi.
+- **Canlı Node sonuçları:** Harry Potter (2026) **S01E01**'in 18 akışının tamamında `SubDL` Türkçe SRT (`HDRezka`'da `Senkron doğrulandı`, `MoviesDrive`/`4KHDHub`'da `Süre/sürüm senkronu`), **S01E02**'nin 18 akışının tamamında 2 Türkçe SRT (`HDRezka`'da `Senkron doğrulandı`) doğrulandı.
+- **Testler:** 429/429 (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.11 — 25 Aralık 2026: HDRezka 2026 küçük MP4'ler, R2 tekilleştirme ve 5 altyazı senkron hatası düzeltmesi
 
 Kullanıcı telefonda Harry Potter (2026) için hâlâ "yayın bulunamadı" gördüğünü, 7 GB harici daha küçük indirilebilir dosyalar istediğini, Paris, Texas indirmesinin hâlâ tam senkron olmadığını ve Six Feet Under 1x1/1x2 senkronunu kontrol etmemizi bildirdi.

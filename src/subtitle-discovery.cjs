@@ -146,8 +146,8 @@ function createSubtitleDiscovery(http, target, settings) {
         let provider = base === 'https://altyazidb.online' ? 'AltyazıDB' : 'OpenSubtitles';
         if (isSubSense) {
           const parts = release.split(/\s*·\s*/);
-          const subSrc = parts[0] || '';
-          provider = /yts-subs/i.test(subSrc) ? 'YTS-Subs' : 'SubSense';
+          const subSrc = String(s.source || parts[0] || s.label || '');
+          provider = /yts-subs/i.test(subSrc) ? 'YTS-Subs' : /subdl/i.test(subSrc) ? 'SubDL' : /subsource/i.test(subSrc) ? 'SubSource' : 'SubSense';
           if (parts.length >= 3) release = parts.slice(2).join(' · ');
         }
         const title = normalizeTitle(target.originalTitle), key = normalizeTitle(release);

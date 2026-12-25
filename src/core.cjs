@@ -5,7 +5,7 @@ const { loadHosted, registerDownloads, SERVICE_ORIGIN } = require('./hosted.cjs'
 const { resolveIdentity,resolveTranslatedTitles,resolveAlternativeTitles,resolveSeasonEpisode,resolveSeasonEpisodes,resolvePosterPaths } = require('./matching.cjs');
 const { probe } = require('./media/probe.cjs');
 const {languageCodes}=require('./media/languages.cjs');
-const { loadSubtitles, fetchSubtitlePayload, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
+const { loadSubtitles, fetchSubtitlePayload, isBlockedSubtitleUrl, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
 const { createSubtitleDiscovery, scoreSubtitle } = require('./subtitle-discovery.cjs');
 const { alignTimelines, retimeSrt, describeAlignment, parseCues, cueAnchors, computeNormalSpan } = require('./subtitle-sync.cjs');
 const { safeUrl, mapLimit, qualityLabel } = require('./util.cjs');
@@ -439,7 +439,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           }).filter(Boolean).sort((a,b)=>b._match.score-a._match.score).filter(sub=>{
             const url=safeUrl(sub.url,candidate.subtitleBase,allowHttp);
             const language=subtitleLanguage(sub.language||sub.lang||sub.lang_code),key=url+JSON.stringify(sub.headers||{}),strong=sub._match.score>=90;
-            if(!language||!needed.includes(language)||!url||scheduled.has(key)||/\.(zip|ass|ssa|rar)(?:\/?$|[?#])/i.test(url)||failedFast(url))return false;
+            if(!language||!needed.includes(language)||!url||scheduled.has(key)||isBlockedSubtitleUrl(url)||failedFast(url))return false;
             if(counts[language]>=limits[language]){if(!finalPass)deferred.push(sub);return false;}
             const generalLimit=video.videoHash&&!releaseReserved[language]?limits[language]-4:limits[language];
             if(!strong&&generalCount[language]>=generalLimit){deferred.push(sub);return false;}

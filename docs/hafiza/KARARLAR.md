@@ -2,6 +2,10 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.12 SubSense/SubDL düz-SRT vekil istisnası
+
+- **`.zip` URL ön filtresi yalnız `subsense.nepiraw.com/api/<kaynak>/proxy/` düz-SRT vekiline istisna tanır (`isBlockedSubtitleUrl`).** Proxy sunucu tarafında arşivi açıp `text/plain; charset=utf-8` SRT döndürür; `fetchSubtitlePayload` gerçek içerik türü (`!/zip|gzip|html/`) ve SRT/VTT biçim denetimini aynen sürdürür. Keyfi `.zip`/`.rar` URL'leri yine indirime girmeden reddedilir.
+
 ## 25 Aralık 2026 — 2.0.11 HDRezka güncel prömiyer kuralı ve ölçülen sapma tabanlı HTTP altyazı sıralaması
 
 - **HDRezka'da IMDb rozeti olmayan yeni prömiyerler yalnız güncel/gelecek yıl + (dizilerde) 1. sezon + kanonik URL/özgün başlık/yıl eşleşmesiyle kabul edilir (`identityConfidence: 90`).** Eski yıllardaki IMDb'siz sayfalar ve çelişen IMDb bağlantıları hâlâ reddedilir.

@@ -2,6 +2,13 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.12 — 25 Aralık 2026
+
+1. **Telefonda kontrol edilmesi gerekenler (henüz fiziksel cihazda denenmedi):**
+   - Depoyu yenileyip `Tanı · 2.0.12` görüldüğünü doğrulayın; **Harry Potter (2026) 1x1 ve 1x2** kaynak ekranında üstteki **yenile** düğmesine basın.
+   - **1x1** akışlarında (`HDRezka`, `MoviesDrive`, `4KHDHub`, `DiziBox`) `Türkçe · SRT · SubDL · ... · Senkron doğrulandı` izinin oynatıcıda Türkçe karakterlerle senkron açıldığı ve indirmede Nuvio'nun bu proxy URL'ini sorunsuz kaydettiği kontrol edilmeli.
+   - **1x2** akışlarında 2 Türkçe SRT (`Senkron doğrulandı`) ve `MoviesDrive` 0,26 GB–1,42 GB + `HDRezka` 0,16–1,21 GB seçenekleri kontrol edilmeli.
+
 ## 2.0.11 — 25 Aralık 2026
 
 1. **Telefonda kontrol edilmesi gerekenler (henüz fiziksel cihazda denenmedi):**

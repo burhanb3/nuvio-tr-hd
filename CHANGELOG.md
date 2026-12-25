@@ -1,5 +1,13 @@
 # Sürüm notları
 
+## 2.0.12 — 25 Aralık 2026
+
+- **Yeni çıkan yapımlarda (Harry Potter 2026 S01E01 dahil) `SubSense / SubDL` Türkçe altyazı düzeltmesi:**
+  - `SubSense` (`subsense.nepiraw.com/api/subdl/proxy/...zip?...`) sunucu tarafında açıp doğrudan düz UTF-8 `text/plain` SRT sunduğu hâlde, genel `.zip` URL filtresi bu proxy adreslerini daha indirmeden eliyordu.
+  - `isBlockedSubtitleUrl` ([src/subtitles.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/subtitles.cjs), [src/core.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/core.cjs)) yalnız `subsense.nepiraw.com/api/<kaynak>/proxy/` düz-SRT vekil adreslerine izin verir; keyfi `.zip`/`.rar`/`.ass`/`.ssa` adresleri ve ham ZIP yanıtları (`fetchSubtitlePayload`) reddedilmeye devam eder. `SubDL`/`SubSource` kaynak etiketleri normalize edilir.
+  - Canlı Node doğrulaması: **Harry Potter (2026) S01E01** (`HDRezka` 0,16–1,21 GB, `MoviesDrive` 0,63–7,35 GB, `4KHDHub` 2,51–7,47 GB, `DiziBox` 1080p) üzerinde `SubDL` Türkçe SRT (**724 satır, -0,06 sn, `Senkron doğrulandı` / `Süre/sürüm senkronu`**) ve **S01E02** üzerinde 2 Türkçe SRT (`Senkron doğrulandı`) doğrulandı.
+- 429 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.11 — 25 Aralık 2026
 
 - **Yeni çıkan 2026 yapımları için küçük boyutlu indirilebilir MP4 kaynakları (`HDRezka`), R2 kopya temizliği ve mobil bütçe:**

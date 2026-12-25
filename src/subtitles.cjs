@@ -8,6 +8,13 @@ const UTF8_DECODER = typeof TextDecoder === 'function' ? (() => {
   try { return new TextDecoder('utf-8', { fatal: true }); } catch { return null; }
 })() : null;
 
+function isBlockedSubtitleUrl(url) {
+  const value = String(url || '');
+  if (!/\.(zip|ass|ssa|rar)(?:\/?$|[?#])/i.test(value)) return false;
+  // SubSense's SubDL/SubSource proxy unzips archives server-side and serves
+  // plain text/plain UTF-8 SRT. fetchSubtitlePayload still rejects binary ZIPs.
+  return !/^https:\/\/subsense\.nepiraw\.com\/api\/[a-z0-9-]+\/proxy\//i.test(value);
+}
 function isTurkish(language) {
   return subtitleLanguage(language) === 'tr';
 }
@@ -128,7 +135,7 @@ async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
     if (sub.identity && !matchesIdentity(sub.identity, target)) return false;
     const url = safeUrl(sub.url, candidate.subtitleBase, allowHttp);
     const key = subtitleKey({ ...sub, url });
-    if (!url || seen.has(key) || /\.(zip|ass|ssa|rar)(?:\/?$|[?#])/i.test(url)) return false;
+    if (!url || seen.has(key) || isBlockedSubtitleUrl(url)) return false;
     seen.add(key);
     return true;
   }).sort((a, b) => (subtitleLanguage(a.language || a.lang || a.lang_code) === 'en' ? 1 : 0) - (subtitleLanguage(b.language || b.lang || b.lang_code) === 'en' ? 1 : 0));
@@ -209,4 +216,4 @@ function decodeUtf8(bytes) {
     return decodeURIComponent(chunks.join(''));
   } catch { return null; }
 }
-module.exports = { isTurkish, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages, subtitleFormat, loadSubtitles, fetchSubtitlePayload, decodeUtf8, lastCueSeconds };
+module.exports = { isTurkish, isBlockedSubtitleUrl, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages, subtitleFormat, loadSubtitles, fetchSubtitlePayload, decodeUtf8, lastCueSeconds };

@@ -411,3 +411,12 @@ test('syncPairSubtitles promotes near-synced HTTP track (-0.6s) to HTTP #1 above
   assert.match(tr[1].name, /Yakın senkron/);
   assert.equal(tr[2].url, 'https://subs.test/bad1.srt');
 });
+
+test('isBlockedSubtitleUrl allows SubSense SubDL plain-SRT proxy while blocking arbitrary zip/rar/ass URLs', () => {
+  const { isBlockedSubtitleUrl } = require('../src/subtitles.cjs');
+  assert.equal(isBlockedSubtitleUrl('https://subsense.nepiraw.com/api/subdl/proxy/subtitle%2F3905246-8833012.zip?season=1&episode=1'), false);
+  assert.equal(isBlockedSubtitleUrl('https://other.test/subtitle.zip?season=1'), true);
+  assert.equal(isBlockedSubtitleUrl('https://other.test/subtitle.rar'), true);
+  assert.equal(isBlockedSubtitleUrl('https://other.test/subtitle.ass'), true);
+  assert.equal(isBlockedSubtitleUrl('https://other.test/subtitle.srt'), false);
+});
