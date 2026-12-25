@@ -112,15 +112,24 @@ async function resolveAlternativeTitles(http,target,key) {
   return Array.isArray(rows)?[...new Set(rows.slice(0,150).filter(r=>['US','GB','TR'].includes(r.iso_3166_1))
     .map(r=>r.title).filter(t=>typeof t==='string'&&t.trim()&&t.length<=200))].slice(0,30):[];
 }
-async function resolveSeasonEpisode(http,target,key){
+async function resolveSeasonDetails(http,target,key){
   if(!key||target.type!=='tv'||!positiveInt(target.season)||!positiveInt(target.episode)||http.expired())return null;
   const data=await http.json(`https://api.themoviedb.org/3/tv/${target.tmdbId}/season/${target.season}?api_key=${encodeURIComponent(key)}`,{timeoutMs:3000});
-  if(data?.season_number!==target.season||!/^\d{4}-\d{2}-\d{2}$/.test(data.air_date||'')||!Array.isArray(data.episodes)||data.episodes.length>200)return null;
-  const year=Number(data.air_date.slice(0,4)),episodes=data.episodes.filter(e=>e?.episode_number===target.episode);
-  const episode=episodes[0];
-  if(episodes.length!==1||episode.show_id!==target.tmdbId||episode.season_number!==target.season||
-    !Number.isInteger(episode.runtime)||episode.runtime<=0||episode.runtime>1000||year<target.year||year>2099)return null;
-  return{seasonReleaseYear:year,runtimeMinutes:episode.runtime};
+  if(data?.season_number!==target.season||!Array.isArray(data.episodes)||data.episodes.length>200)return null;
+  const episodes=data.episodes.filter(e=>e?.episode_number===target.episode),episode=episodes[0];
+  if(episodes.length!==1||episode.show_id!==target.tmdbId||episode.season_number!==target.season)return null;
+  const validYear=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value||''))return null;const y=Number(value.slice(0,4));return y>=target.year&&y<=2099?y:null;};
+  const seasonReleaseYear=validYear(data.air_date),episodeAirYear=validYear(episode.air_date)??seasonReleaseYear;
+  const runtimeMinutes=Number.isInteger(episode.runtime)&&episode.runtime>0&&episode.runtime<=1000?episode.runtime:null;
+  const episodeTitle=typeof episode.name==='string'&&episode.name.trim()?episode.name.trim():null;
+  const seasonEpisodes=data.episodes.filter(e=>e?.show_id===target.tmdbId&&e?.season_number===target.season&&Number.isInteger(e?.episode_number)&&typeof e?.name==='string'&&e.name.trim())
+    .map(e=>({number:e.episode_number,name:e.name.trim(),airYear:validYear(e.air_date)}));
+  return{seasonReleaseYear,episodeAirYear,runtimeMinutes,episodeTitle,seasonEpisodes};
+}
+async function resolveSeasonEpisode(http,target,key){
+  const details=await resolveSeasonDetails(http,target,key);
+  if(!details||!Number.isInteger(details.seasonReleaseYear)||!Number.isInteger(details.runtimeMinutes))return null;
+  return{seasonReleaseYear:details.seasonReleaseYear,runtimeMinutes:details.runtimeMinutes};
 }
 // Aired episodes of the requested TMDB season (1..n, air date not after
 // today) and the requested episode's runtime when TMDB has one. A source
@@ -158,4 +167,4 @@ async function resolvePosterPaths(http,target,key){
   });
   return [...paths];
 }
-module.exports = { resolveIdentity, resolveTranslatedTitles, resolveAlternativeTitles, resolveSeasonEpisode, resolveSeasonEpisodes, resolvePosterPaths, matchesIdentity, matchesAddonMeta, matchesStreamFilename, matchesEpisode };
+module.exports = { resolveIdentity, resolveTranslatedTitles, resolveAlternativeTitles, resolveSeasonDetails, resolveSeasonEpisode, resolveSeasonEpisodes, resolvePosterPaths, matchesIdentity, matchesAddonMeta, matchesStreamFilename, matchesEpisode };

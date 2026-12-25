@@ -78,18 +78,75 @@ function archiveQuery(target, preferHd = false, titleYear = target.type === 'mov
     (titleYear && exclusions.length ? ` AND NOT title:(${exclusions.join(' OR ')})` : '');
   return `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=year&rows=12&sort[]=downloads%20desc&output=json`;
 }
+const GENERIC_EPISODE_TITLE = /^(?:pilot|episode \d+|part \d+|chapter \d+|premiere|finale|untitled)$/i;
+const SERIES_SUFFIX = /^(?:season|sezon|s ?\d|complete|all seasons|\d{1,2}x ?\d)\b/;
+function archiveTvQuery(target) {
+  const titles = archiveSearchNames(target), title = titles[0];
+  const exclusions = ['sample','trailer','featurette','review','podcast','commercial','teaser']
+    .filter(word => !titles.some(t => normalizeTitle(t).split(' ').includes(word)));
+  const q = `mediatype:movies AND title:"${title}"` +
+    (exclusions.length ? ` AND NOT title:(${exclusions.join(' OR ')})` : '');
+  return `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=year&rows=12&sort[]=downloads%20desc&output=json`;
+}
+function episodeTitleMatches(filename, epTitle) {
+  const normEp = normalizeTitle(epTitle);
+  if (!normEp) return false;
+  const base = normalizeTitle(String(filename || '').split('/').pop().replace(/\.(?:mp4|mkv)$/i, ''));
+  return (' ' + base + ' ').includes(' ' + normEp + ' ');
+}
+function isSpecificEpisodeTitle(epTitle) {
+  const norm = normalizeTitle(epTitle);
+  return !!norm && !GENERIC_EPISODE_TITLE.test(norm) && (norm.length >= 6 || norm.split(' ').length >= 2);
+}
+function tvFileMatchesShow(filename, expectedTitle, exactItemTitle) {
+  const base = normalizeTitle(String(filename || '').split('/').pop());
+  if (base.startsWith(expectedTitle + ' ')) return true;
+  return exactItemTitle && /^(?:s\d{1,3} ?e\d{1,3}|\d{1,2}x\d{1,3})\b/.test(base);
+}
+function tvEpisodeProof(files, target, seasonInfo, expectedTitle, exactItemTitle) {
+  if (!seasonInfo || typeof seasonInfo !== 'object') return { matchedFiles: [], rosterMatches: 0 };
+  const allowedYears = [target.year, seasonInfo.seasonReleaseYear, seasonInfo.episodeAirYear].filter(y => Number.isInteger(y) && y >= 1900);
+  const videoFiles = files.filter(f => /\.(mp4|mkv)$/i.test(f.name) &&
+    !/\b(sample|trailer|commercial|teaser)\b/.test(normalizeTitle(f.name).replace(expectedTitle, '')) &&
+    tvFileMatchesShow(f.name, expectedTitle, exactItemTitle));
+  const noBadYear = name => {
+    const years = normalizeTitle(String(name).split('/').pop()).match(/\b(?:19|20)\d{2}\b/g);
+    return !years || years.every(y => allowedYears.includes(Number(y)));
+  };
+  let rosterMatches = 0;
+  for (const ep of Array.isArray(seasonInfo.seasonEpisodes) ? seasonInfo.seasonEpisodes : []) {
+    const norm = normalizeTitle(ep?.name);
+    if (!norm || norm.length < 4 || /^(?:episode \d+|part \d+|chapter \d+|untitled)$/i.test(norm)) continue;
+    if (videoFiles.some(f => matchesEpisode(f.name, { season: target.season, episode: ep.number }) && noBadYear(f.name) && episodeTitleMatches(f.name, ep.name)))
+      rosterMatches++;
+  }
+  const matchedFiles = videoFiles.filter(f => {
+    if (!matchesEpisode(f.name, target) || !noBadYear(f.name)) return false;
+    const base = normalizeTitle(f.name.split('/').pop());
+    const hasAirYear = Number.isInteger(seasonInfo.episodeAirYear) && (' ' + base + ' ').includes(' ' + seasonInfo.episodeAirYear + ' ');
+    const hasEpTitle = !!seasonInfo.episodeTitle && episodeTitleMatches(f.name, seasonInfo.episodeTitle);
+    return (hasEpTitle && (isSpecificEpisodeTitle(seasonInfo.episodeTitle) || hasAirYear)) || rosterMatches >= 2;
+  });
+  return { matchedFiles, rosterMatches };
+}
 async function scanArchive(http, target, options = {}) {
   // General TV search requires an exact episode plus independent series
-  // title/year or explicit IMDb binding. Content pins remain narrow repairs.
+  // title/year, explicit IMDb, or canonical TMDB episode/roster proof.
   const verifiedRecords = verifiedArchiveRecords(target);
   const expected = normalizeTitle(target.originalTitle);
   const aliasLookup=archiveSearchNames(target).some(name=>normalizeTitle(name)!==expected);
-  let names=archiveNames(target),titleJob;
+  let names=archiveNames(target),titleJob,seasonJob;
   async function localizedNames(){
     if(!titleJob)titleJob=Promise.resolve().then(()=>options.loadTitles?options.loadTitles():[]).catch(()=>[]);
     const titles=await titleJob;names=archiveNames(target,Array.isArray(titles)?titles:[]);return names;
   }
-  const searches = Promise.all([http.json(archiveQuery(target, true), { timeoutMs: 4500 }), http.json(archiveQuery(target), { timeoutMs: 4500 })]);
+  function loadSeason(){
+    if(!seasonJob)seasonJob=Promise.resolve().then(()=>options.loadSeason?options.loadSeason():null).catch(()=>null);
+    return seasonJob;
+  }
+  const searchUrls = [archiveQuery(target, true), archiveQuery(target),
+    ...(target.type === 'tv' && typeof options.loadSeason === 'function' ? [archiveTvQuery(target)] : [])];
+  const searches = Promise.all(searchUrls.map(url => http.json(url, { timeoutMs: 4500 })));
   // Existing exact repairs are checked while the general search is in flight.
   // A stalled search must not delay a known file's own metadata/probe work.
   const pinnedWork = mapLimit(verifiedRecords.map(r=>({identifier:r.item})),2,loadDoc);
@@ -100,7 +157,7 @@ async function scanArchive(http, target, options = {}) {
     if (names.some(name=>title===name+' '+target.year||title.startsWith(name+' '+target.year+' '))) return 3;
     if (names.some(name=>title===name||new RegExp(`^(?:1080p|720p|2160p|remastered|restored)\\b`).test(title.startsWith(name+' ')?title.slice(name.length+1):''))) return 2;
     if(target.type==='movie'&&titleBinding(doc.title,target,names).languageRelease)return 1;
-    if (target.type === 'tv' && title.startsWith(expected+' ') && /^(?:season|sezon|s\d|complete|all seasons)\b/.test(title.slice(expected.length+1))) return 1;
+    if (target.type === 'tv' && title.startsWith(expected+' ') && SERIES_SUFFIX.test(title.slice(expected.length+1))) return 1;
     if(bilingualHint(doc.title,target))return 1; // Lookup hint; metadata and exact file identity must still bind.
     return 0;
   };
@@ -145,12 +202,21 @@ async function scanArchive(http, target, options = {}) {
       !(normalizeTitle(doc.identifier).match(/\b(?:19|20)\d{2}\b/g)||[]).some(year=>Number(year)!==target.year);
     const yearFromTitle = !explicitYear && datedYear !== target.year && binding.titleYear;
     const seriesImdbBound = target.type === 'tv' && target.imdbId && String(meta.imdb_id || '').trim() === target.imdbId;
-    const seriesTitle = target.type === 'tv' && (actualTitle === expectedTitle || actualTitle.startsWith(expectedTitle+' ') && /^(?:season|sezon|s\d|complete|all seasons)\b/.test(releaseSuffix));
+    const exactItemTitle = actualTitle === expectedTitle;
+    const seriesTitle = target.type === 'tv' && (exactItemTitle || actualTitle.startsWith(expectedTitle+' ') && SERIES_SUFFIX.test(releaseSuffix));
+    const files = data.files.filter(f => typeof f.name === 'string' && f.private !== 'true');
+    let seasonInfo = null, episodeProof = null, seriesEpisodeBound = false;
+    if (!pinnedItem && target.type === 'tv' && seriesTitle && !seriesImdbBound && !explicitYear && datedYear !== target.year && !yearFromTitle &&
+      !(datedYear > 0 && datedYear < target.year) && typeof options.loadSeason === 'function' &&
+      files.some(f => /\.(mp4|mkv)$/i.test(f.name) && matchesEpisode(f.name, target) && tvFileMatchesShow(f.name, expectedTitle, exactItemTitle))) {
+      seasonInfo = await loadSeason();
+      episodeProof = tvEpisodeProof(files, target, seasonInfo, expectedTitle, exactItemTitle);
+      seriesEpisodeBound = episodeProof.matchedFiles.length > 0;
+    }
     if (!pinnedItem && yearFromTitle && !(target.runtimeMinutes > 0)) return [];
     if (!pinnedItem && (yearFromTitle||identifierYearBound) && datedYear > 0 && datedYear < target.year) return [];
     if (!pinnedItem && ((!binding.exact && !binding.release && !binding.titleYear && !seriesTitle && !identifierYearBound) ||
-      (!explicitYear && datedYear !== target.year && !yearFromTitle && !seriesImdbBound && !identifierYearBound))) return [];
-    const files = data.files.filter(f => typeof f.name === 'string' && f.private !== 'true');
+      (!explicitYear && datedYear !== target.year && !yearFromTitle && !seriesImdbBound && !identifierYearBound && !seriesEpisodeBound))) return [];
     // A canonically bound English item may store only a Turkish filename.
     // Look up names from that SAME TMDB record only for files that miss the
     // names already known. The shared promise opens at most one
@@ -177,40 +243,48 @@ async function scanArchive(http, target, options = {}) {
       const language=subtitleLanguage(f.language)||subtitleLanguage(extra.match(/\b(tr|tur|turkish|en|eng|english)\b/)?.[1]);
       return language ? { url:urlFor(f.name),language,releaseName:f.name,_scope:'release' } : null;
     }).filter(Boolean);
+    const episodeMatchedSet = seriesEpisodeBound ? new Set(episodeProof.matchedFiles) : null;
+    const expectedMinutes = (seriesEpisodeBound && seasonInfo?.runtimeMinutes) || target.runtimeMinutes;
     const videos = files.filter(f => {
       if (pinnedItem && !verifiedMetadataFile(verifiedRecord,f)) return false;
       const extraName = normalizeTitle(f.name).replace(expectedTitle, '');
       if (!/\.(mp4|mkv)$/i.test(f.name) || /\b(sample|trailer|commercial|teaser)\b/.test(extraName)) return false;
-      if (!pinnedItem && target.type === 'tv' && (!matchesEpisode(f.name,target) ||
-        !normalizeTitle(f.name.split('/').pop()).startsWith(expectedTitle+' ') ||
-        !seriesImdbBound && !filenameIdentity(f.name.split('/').pop(),target))) return false;
-      // Missing release-year metadata is filled only by both the exact item
-      // title/year AND an exact filename/year. An upload date is not a release
-      // year. The real container duration is required again during probing.
-      if (!pinnedItem && (yearFromTitle||binding.localized||identifierYearBound) && !fileIdentityNames.some(name=>filenameIdentity(f.name.split('/').pop(),{...target,originalTitle:name}))) return false;
-      if(identifierYearBound&&(normalizeTitle(f.name).match(/\b(?:19|20)\d{2}\b/g)||[]).some(year=>Number(year)!==target.year))return false;
+      if (episodeMatchedSet) {
+        if (!episodeMatchedSet.has(f)) return false;
+      } else {
+        if (!pinnedItem && target.type === 'tv' && (!matchesEpisode(f.name,target) ||
+          !normalizeTitle(f.name.split('/').pop()).startsWith(expectedTitle+' ') ||
+          !seriesImdbBound && !filenameIdentity(f.name.split('/').pop(),target))) return false;
+        // Missing release-year metadata is filled only by both the exact item
+        // title/year AND an exact filename/year. An upload date is not a release
+        // year. The real container duration is required again during probing.
+        if (!pinnedItem && (yearFromTitle||binding.localized||identifierYearBound) && !fileIdentityNames.some(name=>filenameIdentity(f.name.split('/').pop(),{...target,originalTitle:name}))) return false;
+        if(identifierYearBound&&(normalizeTitle(f.name).match(/\b(?:19|20)\d{2}\b/g)||[]).some(year=>Number(year)!==target.year))return false;
+      }
       // Archive item titles alone also match trailers. A feature must have a
       // plausible full length, not just the same title/year and a video header.
       const duration = Number(f.length);
-      if (target.runtimeMinutes && duration > 0 && (duration < target.runtimeMinutes * 60 * 0.7 || duration > target.runtimeMinutes * 60 * 1.35)) return false;
+      if (expectedMinutes && duration > 0 && (duration < expectedMinutes * 60 * 0.7 || duration > expectedMinutes * 60 * 1.35)) return false;
       return true;
     });
     // Preserve HD originals, but also inspect smaller derivatives instead of
     // spending every slot on six large encodes of the same item.
     const small = videos.slice().sort((a,b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity)).slice(0,3);
     const hd = videos.slice().sort((a,b) => (Number(b.height) || 0) - (Number(a.height) || 0)).slice(0,3);
+    const identity = seriesEpisodeBound && seasonInfo?.runtimeMinutes
+      ? { ...target, runtimeMinutes: seasonInfo.runtimeMinutes, runtimeBasis: 'episode' } : target;
     const candidates = [...new Map([...small,...hd].map(f => [f.name,f])).values()]
       .map(f => ({ url: urlFor(f.name), filename: String(f.original || f.name).split('/').pop(), headers: {}, subtitles, subtitleBase: 'https://archive.org/',
         alternateUrls: urlsFor(f.name).slice(1),
         getOnly: true,rejectHindiOnly:true,mediaFamily:doc.identifier+'|'+(typeof f.original==='string'&&files.some(parent=>parent.name===f.original)?f.original:f.name),
         ...(pinnedItem ? { expectedFile: verifiedMetadataFile(verifiedRecord,f) } : {}),
         ...(pinnedItem && verifiedRecord.burnedSubtitleLanguage ? { burnedSubtitleLanguage: verifiedRecord.burnedSubtitleLanguage } : {}),
-        sourceItemId: doc.identifier, mediaFilename: f.name, releaseYearBasis: pinnedItem ? 'content-sample-pinned-file' : yearFromTitle ? 'exact-title-and-filename' : identifierYearBound?'exact-identifier-and-filename':'metadata',
+        sourceItemId: doc.identifier, mediaFilename: f.name, releaseYearBasis: pinnedItem ? 'content-sample-pinned-file' : seriesEpisodeBound ? 'exact-tmdb-episode' : yearFromTitle ? 'exact-title-and-filename' : identifierYearBound?'exact-identifier-and-filename':'metadata',
         ...(yearFromTitle||binding.localized||aliasLookup||identifierYearBound ? { durationTolerance: 0.1, strictShowRuntime: true } : {}),
-        requireDuration: pinnedItem || yearFromTitle || binding.localized || aliasLookup || identifierYearBound || target.runtimeMinutes > 0 && !(Number(f.length) > 0),
-        source: 'Internet Archive', identity: target, identityConfidence: meta.tmdb_id ? 100 : 90 }));
+        requireDuration: pinnedItem || seriesEpisodeBound || yearFromTitle || binding.localized || aliasLookup || identifierYearBound || expectedMinutes > 0 && !(Number(f.length) > 0),
+        source: 'Internet Archive', identity, identityConfidence: meta.tmdb_id ? 100 : 90 }));
     if (candidates.length && options.onCandidates && !http.expired()) await options.onCandidates(candidates);
     return candidates;
   }
 }
-module.exports = { scanArchive, archiveQuery,archiveSearchNames,archiveNames,bilingualHint,titleBinding,bilingualFileNames };
+module.exports = { scanArchive, archiveQuery,archiveTvQuery,tvEpisodeProof,archiveSearchNames,archiveNames,bilingualHint,titleBinding,bilingualFileNames };

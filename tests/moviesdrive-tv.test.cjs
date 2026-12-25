@@ -61,3 +61,17 @@ test('MoviesDrive TV: sezon/kitap alt başlıklı dosya adı ve FSLv2 R2 yedeği
   assert.equal(rows.length,1);assert.equal(rows[0].source,'MoviesDrive / HubCloud');assert.equal(rows[0].url,r2);
  }finally{http.close();}
 });
+test('MoviesDrive TV: 480p küçük boyutlu bölüm, çift 2160p varken de 4 sürüm planında korunur',()=>{
+ const html='<article class="post-content"><h1>Example Series (Season 1) 2020</h1><a href="https://www.imdb.com/title/tt1234567/">IMDb</a>'+
+  '<h5>Example Series (Season 1) 480p [250MB/E]</h5><h5><a href="https://mdrive.lol/archive/10/">480p Single Episode</a></h5>'+
+  '<h5>Example Series (Season 1) 720p [600MB/E]</h5><h5><a href="https://mdrive.lol/archive/20/">720p Single Episode</a></h5>'+
+  '<h5>Example Series (Season 1) 1080p [1.3GB/E]</h5><h5><a href="https://mdrive.lol/archive/30/">1080p Single Episode</a></h5>'+
+  '<h5>Example Series (Season 1) 2160p SDR [7.2GB/E]</h5><h5><a href="https://mdrive.lol/archive/40/">2160p Single Episode</a></h5>'+
+  '<h5>Example Series (Season 1) 2160p HDR [7.4GB/E]</h5><h5><a href="https://mdrive.lol/archive/50/">2160p Single Episode</a></h5></article>';
+ const entries=releaseEntries(html,target);
+ assert.equal(entries.length,4);
+ assert.ok(entries.some(e=>e.quality===480),'480p küçük boyut korunmalı');
+ assert.ok(entries.some(e=>e.quality===720),'720p korunmalı');
+ assert.ok(entries.some(e=>e.quality===1080),'1080p korunmalı');
+ assert.ok(entries.some(e=>e.quality===2160),'2160p korunmalı');
+});

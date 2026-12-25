@@ -2,7 +2,7 @@
 const { createHttp } = require('./http.cjs');
 const { createScheduler } = require('./scheduler.cjs');
 const { loadHosted, registerDownloads, SERVICE_ORIGIN } = require('./hosted.cjs');
-const { resolveIdentity,resolveTranslatedTitles,resolveAlternativeTitles,resolveSeasonEpisode,resolveSeasonEpisodes,resolvePosterPaths } = require('./matching.cjs');
+const { resolveIdentity,resolveTranslatedTitles,resolveAlternativeTitles,resolveSeasonDetails,resolveSeasonEpisode,resolveSeasonEpisodes,resolvePosterPaths } = require('./matching.cjs');
 const { probe } = require('./media/probe.cjs');
 const {languageCodes}=require('./media/languages.cjs');
 const { loadSubtitles, fetchSubtitlePayload, isBlockedSubtitleUrl, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
@@ -527,10 +527,16 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if (!altTitlesJob) altTitlesJob = resolveAlternativeTitles(client, target, tmdbApiKey);
             return altTitlesJob;
           };
-          let seasonEpJob = null;
-          const loadSeasonEp = client => {
-            if (!seasonEpJob) seasonEpJob = resolveSeasonEpisode(client, target, tmdbApiKey);
-            return seasonEpJob;
+          let seasonDetailsJob = null;
+          const loadSeasonDetails = client => {
+            if (!seasonDetailsJob) seasonDetailsJob = resolveSeasonDetails(client, target, tmdbApiKey);
+            return seasonDetailsJob;
+          };
+          const loadSeasonEp = async client => {
+            const details = await loadSeasonDetails(client);
+            return details && Number.isInteger(details.seasonReleaseYear) && Number.isInteger(details.runtimeMinutes)
+              ? { seasonReleaseYear: details.seasonReleaseYear, runtimeMinutes: details.runtimeMinutes }
+              : null;
           };
           const sourceJobs = filesLane ? [...(adapters.loadCatalog ? catalogs.map(url => ({ name: 'JSON', run: () => adapters.loadCatalog(http, url, target, allowHttp) })) : []),
             ...(adapters.loadAddon ? addons.map(url => ({ name: 'Stremio', run: () => adapters.loadAddon(http, url, target, allowHttp) })) : [])] : [];
@@ -538,7 +544,8 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if (filesLane && adapters.scanDirectory && settings.directoryEnabled === true) sourceJobs.push({ name: 'DahmerMovies', run: () => adapters.scanDirectory(http, target, settings) });
             if (filesLane && adapters.scanArchive && settings.archiveEnabled !== false) sourceJobs.push({ name: 'Internet Archive', run: () => {
               const sourceHttp = http.scope(11000);
-              return adapters.scanArchive(sourceHttp, target, { onCandidates: acceptArchive, loadTitles: () => loadTranslated(sourceHttp) });
+              return adapters.scanArchive(sourceHttp, target, { onCandidates: acceptArchive, loadTitles: () => loadTranslated(sourceHttp),
+                ...(target.type === 'tv' ? { loadSeason: () => loadSeasonDetails(sourceHttp) } : {}) });
             } });
             if (adapters.scanGoojara && ((lane === 'goojara' && settings.goojaraEnabled !== false) || (lane === 'all' && settings.goojaraEnabled === true)))
               sourceJobs.push({name:'Goojara',run:()=>{

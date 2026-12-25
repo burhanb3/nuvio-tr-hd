@@ -2,6 +2,13 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.13 — 25 Aralık 2026
+
+1. **Telefonda kontrol edilmesi gerekenler (henüz fiziksel cihazda denenmedi):**
+   - Depoyu yenileyip `Tanı · 2.0.13` görüldüğünü doğrulayın; **Six Feet Under** (ör. `1x2`, `2x1`, `3x1`, `5x12`) kaynak listesinde üstteki **yenile** düğmesine basın.
+   - Ana `Nuvio TR HD` taraması altında `4KHDHub` (1,86–5,47 GB) yanında artık **`İndirilebilir · Archive` (`0,21 GB – 0,51 GB` MP4/MKV)** küçük boyutlu dosyaların ve 4–5 Türkçe altyazının geldiği kontrol edilmeli.
+   - İsteğe bağlı: ayarlarda **Sıralama → "Küçük boyut"** seçilerek küçük MP4/MKV'lerin her dizide otomatik en üstte görünmesi sağlanabilir; ayrıca `Nuvio TR HD · HDRezka` (`0,14–0,52 GB`) ve `Nuvio TR HD · Goojara` (`0,27–0,34 GB`) sağlayıcılarının telefonda sonuç verip vermediği not edilmeli.
+
 ## 2.0.12 — 25 Aralık 2026
 
 1. **Telefonda kontrol edilmesi gerekenler (henüz fiziksel cihazda denenmedi):**

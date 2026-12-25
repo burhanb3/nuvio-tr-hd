@@ -103,7 +103,7 @@ function releaseEntries(html,target){
   }
   const small=rows.slice().sort((a,b)=>a.size-b.size),high=rows.slice().sort((a,b)=>b.quality-a.quality||a.size-b.size),full=rows.filter(r=>r.quality===1080).sort((a,b)=>a.size-b.size);
   const secondHigh=high.find(r=>r.url!==high[0]?.url&&r.quality>=2160);
-  const plan=target.type==='tv'?[full[0],high[0],small.find(r=>r.quality===720)||small[0],secondHigh||small[0]]:[small[0],full[0],high[0],small[1]];
+  const plan=target.type==='tv'?[small[0],small.find(r=>r.quality===720)||small[1],full[0],high[0],secondHigh]:[small[0],full[0],high[0],small[1]];
   return [...new Map(plan.filter(Boolean).map(r=>[r.url,r])).values()].slice(0,4);
 }
 function pixelFile(data,page,hubName,target){

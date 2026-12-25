@@ -2,6 +2,24 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.13 — 25 Aralık 2026: dizilerde düşük boyutlu Archive TV eşlemesi ve MoviesDrive 480p koruması
+
+Kullanıcı Six Feet Under'ın diğer bölümlerinde kaynakların çıkmaya başladığını (4KHDHub 1,85–4,5 GB 1080p MKV), ancak bölüm başına ~2 GB yerine daha düşük boyutlu indirilebilir kaynaklar istediğini bildirdi.
+
+- **Teşhis (canlı Node):**
+  - `4KHDHub` (`4khdhub.lol/six-feet-under-series-3106/`) yalnız 1080p (1,73–4,49 GB) barındırıyor; `FzTvSeries` (`tvseries.in`) zaman aşımına düşüyor (`fztvseries.net` park sayfası, `tvshows4mobile.org` CAPTCHA korumalı, `fztvseries.ng` kimlik/yıl kanıtı zayıf ve SFU yok).
+  - `Internet Archive` üzerinde **Six Feet Under**'ın tüm 5 sezonu (63 bölüm, 126 dosya: `six-feet-under_202209`, 209–512 MB MP4/MKV, HTTP 206 Range), **Band of Brothers** (`hee_20251027`, 438–989 MB) ve **Chernobyl** (`chernobyl_202407`, 361–788 MB) hazır duruyordu; fakat bu yüklemelerde `metadata.year` ve `imdb_id` boş olduğu için `archiveQuery` (`year:YYYY OR title:YYYY`) bunları hiç döndürmüyor, `loadDoc` da reddediyordu.
+  - `MoviesDrive` TV `releaseEntries` planında çift 2160p varken `secondHigh` en küçük `480p` (~250 MB) sürümü 4'lü plandan çıkarıyordu.
+- **Uygulama (`src/matching.cjs`, `src/providers/archive.cjs`, `src/core.cjs`, `src/providers/moviesdrive.cjs`):**
+  - `resolveSeasonDetails`: mevcut TMDB `/tv/{id}/season/{s}` isteğini (tek paylaşımlı önbellekle) kullanarak `seasonReleaseYear`, `episodeAirYear`, `runtimeMinutes`, `episodeTitle` ve `seasonEpisodes` döndürür (`resolveSeasonEpisode` çıktısı bozulmadı).
+  - `archiveTvQuery` + `tvEpisodeProof`: yılsız/IMDb'siz Archive TV kayıtlarını yalnızca kanonik dizi adı + kesin `SxxExx` + çelişmeyen yıl + bağımsız TMDB kanıtı (özgül bölüm adı, bölüm adı+yayın yılı veya aynı kayıtta en az 2 ayrı TMDB sezon bölüm adı) + gerçek video süresiyle açar. Yanlış yeniden yapımlar (The Office UK ↔ US) ve çıplak `Pilot` kayıtları reddedilir.
+  - `moviesdrive.cjs`: TV `plan` sırası `[small[0], small.find(r=>r.quality===720)||small[1], full[0], high[0], secondHigh]` olarak güncellendi.
+- **Canlı Node sonuçları (`nuvio-tr-hd` ana tarama):**
+  - **Six Feet Under:** S01E01 `0,51 GB` MKV (7,3 sn), S01E02 `0,30 GB` MP4 & `0,39 GB` MKV (`SENKRON +0,9 sn`, 7,2 sn), S02E01 `0,33 GB` MP4 & `0,40 GB` MKV (10,0 sn), S03E01 `0,21 GB` MKV & `0,28 GB` MP4 (8,5 sn), S05E12 `0,32 GB` MKV & `0,41 GB` MP4 (12,8 sn); tamamı 4–5 Türkçe altyazılı.
+  - **Band of Brothers S01E01:** `0,44 GB` 480p MP4 & `0,99 GB` 1080p MKV (`Senkron doğrulandı`, 7,6 sn).
+  - **Chernobyl S01E01:** `0,36 GB` 480p MP4 & `0,72 GB` 1080p MKV (10,2 sn).
+- **Testler:** 433/433 (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.12 — 25 Aralık 2026: SubSense/SubDL düz-SRT vekil adresleri ve Harry Potter (2026) Türkçe altyazısı
 
 Kullanıcı 1x1 seçince Harry Potter (2026) kaynaklarının geldiğini, ancak Türkçe altyazının bulunmadığını bildirdi.

@@ -1,5 +1,16 @@
 # Sürüm notları
 
+## 2.0.13 — 25 Aralık 2026
+
+- **Dizilerde düşük boyutlu indirilebilir MP4/MKV kapsamı (`Internet Archive` + `MoviesDrive`):**
+  - **Internet Archive TV bölüm doğrulamalı eşleme ([src/providers/archive.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/providers/archive.cjs), [src/matching.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/matching.cjs), [src/core.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/core.cjs)):** Archive.org üzerindeki çoğu dizi yüklemesinde `year`/`imdb_id` alanı boş bırakıldığı için bu kayıtlar taramada hiç bulunmuyordu. Yeni `archiveTvQuery` + `resolveSeasonDetails` + `tvEpisodeProof` katmanı, yalnızca kanonik dizi başlığı, kesin `SxxExx` ve bağımsız TMDB bölüm kanıtı (özgül bölüm adı, bölüm adı+yayın yılı veya aynı kayıtta en az 2 ayrı TMDB sezon bölüm adının tutması) + gerçek video süresi doğrulanan kayıtları açar; yanlış yeniden yapımlar (ör. The Office UK ↔ US), çelişen yıllar ve çıplak `Pilot` kayıtları reddedilmeye devam eder.
+  - **MoviesDrive TV 480p önceliği ([src/providers/moviesdrive.cjs](file:///c:/Users/ahmet/OneDrive/Belgeler/ChatGPT/nuvio%20tr/src/providers/moviesdrive.cjs)):** Çift 2160p sürümü olan dizilerde en küçük 480p (~250 MB) seçeneğin 4 sürüm planından düşmesi önlendi (`480p + 720p + 1080p + 2160p` birlikte korunur).
+  - Canlı Node doğrulaması (ana `Nuvio TR HD` taraması):
+    - **Six Feet Under** (5 sezonun tüm 63 bölümü): **S01E01** `0,51 GB` MKV, **S01E02** `0,30 GB` MP4 & `0,39 GB` MKV (`SENKRON +0,9 sn`), **S02E01** `0,33 GB` MP4 & `0,40 GB` MKV, **S03E01** `0,21 GB` MKV & `0,28 GB` MP4, **S05E12** `0,32 GB` MKV & `0,41 GB` MP4 (hepsi 4–5 Türkçe altyazılı; 4KHDHub 1,86–5,47 GB seçeneklerinin yanında).
+    - **Band of Brothers S01E01**: `0,44 GB` 480p MP4 + `0,99 GB` 1080p MKV (`Senkron doğrulandı`, 4 TR).
+    - **Chernobyl S01E01**: `0,36 GB` 480p MP4 + `0,72 GB` 1080p MKV (4 TR).
+- 433 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.12 — 25 Aralık 2026
 
 - **Yeni çıkan yapımlarda (Harry Potter 2026 S01E01 dahil) `SubSense / SubDL` Türkçe altyazı düzeltmesi:**

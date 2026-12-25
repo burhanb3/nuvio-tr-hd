@@ -2,6 +2,13 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.13 Internet Archive TV bölüm doğrulaması ve MoviesDrive 480p önceliği
+
+- **Archive.org üzerinde `year`/`imdb_id` eksik dizi kayıtları yalnız bağımsız TMDB bölüm kanıtıyla (`tvEpisodeProof`) açılır.** Kanonik dizi adı + kesin `SxxExx` + çelişmeyen yıl şartına ek olarak şu üç kanıttan en az biri zorunludur: (1) özgül (genel olmayan, ≥6 harf veya ≥2 sözcük) TMDB bölüm adı, (2) TMDB bölüm adı + kesin bölüm yayın yılı (`episodeAirYear`), veya (3) aynı Archive kaydında aynı sezonun en az 2 farklı TMDB bölüm adının dosya adlarıyla eşleşmesi. Çıplak `Show.S01E01.720p.mp4` veya tek başına genel `Pilot` dosyası reddedilmeye devam eder (UK/US yeniden yapım çakışması engellenir).
+- **Tam dizi başlığına sahip Archive kayıtlarında (`actualTitle === expectedTitle`, ör. `chernobyl_202407`) `.S01E01.<BölümAdı>` biçimli bölüm ön ekli dosya adları kabul edilir; önüne başka dizi adı eklenmiş dosyalar reddedilir.**
+- **Elenen düşük boyutlu TV adayları:** `tvshows4mobile.org` (CAPTCHA), `fztvseries.net` (park sayfası), `todaytvseries1.com` (boş arama), `fztvseries.ng` (IMDb/yıl kanıtı yok, SFU yok).
+- **MoviesDrive TV 4'lü sürüm planında `small[0]` (`480p`) çift 2160p'den önce tutulur**; 480p olmayan dizilerde çift 2160p yedeği yine korunur.
+
 ## 25 Aralık 2026 — 2.0.12 SubSense/SubDL düz-SRT vekil istisnası
 
 - **`.zip` URL ön filtresi yalnız `subsense.nepiraw.com/api/<kaynak>/proxy/` düz-SRT vekiline istisna tanır (`isBlockedSubtitleUrl`).** Proxy sunucu tarafında arşivi açıp `text/plain; charset=utf-8` SRT döndürür; `fetchSubtitlePayload` gerçek içerik türü (`!/zip|gzip|html/`) ve SRT/VTT biçim denetimini aynen sürdürür. Keyfi `.zip`/`.rar` URL'leri yine indirime girmeden reddedilir.
