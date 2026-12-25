@@ -50,6 +50,11 @@ test('güncel film indeksi genel ad/yıl arar, doğru adlı gerçek MKV Range il
 test('dizi tam yıl, sezon ve bölüm bağıyla seçilir; yayıncı dosya sayacı bölüm aralığı sayılmaz', async () => {
   const f = fixtureFor(true), calls = [], http = createHttp({ fetchImpl: fixtureFetch(f.fixture, calls) });
   try { const rows = await scanWaploaded(http, f.target); assert.equal(rows.length, 1); assert.equal(rows[0].filename, 'example-show-ca-s02e01.mkv');
+    assert.equal(rows[0].durationTolerance, undefined); assert.equal(rows[0].strictShowRuntime, undefined);
+    // With a show-level runtime the episode keeps the strict window (60 s file, 1 min value).
+    const timed = await scanWaploaded(http, { ...f.target, runtimeMinutes: 1 });
+    assert.equal(timed[0].durationTolerance, 0.1); assert.equal(timed[0].strictShowRuntime, true); assert.equal(timed[0].identity.runtimeBasis, undefined);
+    assert.equal((await probe(http, timed[0])).downloadable, true);
     assert.equal((await probe(http, rows[0])).downloadable, true); assert.ok(!calls.some(c => c.url.includes('/126/')));
   } finally { http.close(); }
 });

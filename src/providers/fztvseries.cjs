@@ -82,10 +82,13 @@ async function scanFzTvSeries(http,target){
   let show=null,showPage=null;
   const queries=[...new Set([target.originalTitle,...(target.searchTitles||[])].map(v=>decodeEntities(String(v||'')).replace(/['’`]/g,'').trim()).filter(Boolean))].slice(0,2);
   for(const query of queries){
-    const search=await page(ORIGIN+'/search.php?search='+encodeURIComponent(query)+'&beginsearch=Search&vsearch=&by=series');
+    const searchUrl=ORIGIN+'/search.php?search='+encodeURIComponent(query)+'&beginsearch=Search&vsearch=&by=series';
+    const search=await page(searchUrl);
+    if(!search&&(http.failureFor?.(searchUrl)?.reason==='timeout_or_network'||http.unavailable?.(searchUrl)))break;
     for(const row of search?searchCards(search.text,target):[]){
       if(http.expired())return [];
       const detail=await page(row.href);
+      if(!detail&&(http.failureFor?.(row.href)?.reason==='timeout_or_network'||http.unavailable?.(row.href)))break;
       const ids=detail?imdbIds(detail.text):[];
       if(ids.length===1&&ids[0]===target.imdbId){show=row;showPage=detail;break;}
     }

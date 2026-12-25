@@ -36,7 +36,9 @@ async function scanPurstream(http,target,options={}){
   const visited=new Set();let loaded=false;
   for(const query of [...new Set(queries)].slice(0,2)){
     if(http.expired())break;
-    const search=await http.json(API+'/search-bar/search/'+encodeURIComponent(query));
+    const searchUrl=API+'/search-bar/search/'+encodeURIComponent(query);
+    const search=await http.json(searchUrl);
+    if(!search&&(http.failureFor?.(searchUrl)?.reason==='timeout_or_network'||http.unavailable?.(searchUrl)))break;
     for(const row of searchRows(search,target)){
       if(visited.has(row.id)||http.expired())continue;visited.add(row.id);
       const data=await http.json(API+'/media/'+row.id+'/sheet'),sheet=sheetIdentity(data,row.id,target);

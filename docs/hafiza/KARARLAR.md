@@ -2,19 +2,42 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.8 altyazı senkronizasyonu (`memory://`), SubSense/Gestdown, performans ve HDFilmIzle
+
+- **Otomatik senkronize altyazı `memory://` ile ayrı ek iz olarak sunulur; 4 HTTP altyazı korunur.**
+  - Nuvio iOS/Android MPV köprüsü `sub-add` üzerinden `memory://<srt>` destekler; yerel `mpv.exe` ile 169 KB Türkçe UTF-8 SRT doğrulandı. `DownloadSubtitles.kt` yalnızca `http://`/`https://` indirdiği için çevrimdışı indirme etkilenmez.
+  - Zaten senkron bir HTTP Türkçe altyazı varsa sentetik `memory://` üretilmez; mevcut HTTP izi `Senkron doğrulandı` etiketiyle en üste taşınır.
+  - Güvenli eşik: Poisson yoğunluk düzeltmeli `inlierLift >= 0.26` ve `tightLift >= 0.19` + en az 3/4 çeyrek tutarlılığı şarttır; ilgisiz yapımların yanlış hizalanmasını önler. `autoSyncSubtitles` ayarıyla kapatılabilir.
+  - `isSplitSubtitle`: CD1/CD2/700+678 MB her zaman reddedilir; `Part 1`/`Part 2` yalnızca hedef yapımın kendi başlığında `Part`/`Pt` geçmiyorsa reddedilir (Dune: Part Two korunur).
+- **SubSense (yalnız TR) ve Gestdown/Addic7ed (yalnız dizi) eklendi; zayıf/anahtarlı altyazı kaynakları elendi.**
+  - SubSense'te `SubtitleCat` (makine çeviri), `Xray` ve `.sub` filtrelenir; UTF-8 YTS-Subs ve ek SRT'ler alınır.
+  - Gestdown daha önce (26 Kasım) Windows-1254 riski nedeniyle bekletilmişti; `subtitles.cjs` katı UTF-8 denetimi bozuk kodlamayı zaten eler, TMDB kimliği birebir bağlanır ve dizilerde hem ek TR hem sürüm etiketli EN senkron referansı sağlar.
+  - Elenen altyazı servisleri: `tr-altyazi.altyazi.workers.dev` (boş), `turkcealtyaziorg-stremio-addon` (404/DNS), `subhero`/`subdl`/`subsource`/`submaker`/`wyzie` (404/401 anahtar), `podnapisi` (erişilemedi).
+- **HDFilmIzle (`hdfilmizle.biz`) Hızlı İzle ve online paketine eklendi.**
+  - Açık JSON arama + VidMoly HLS (`master.m3u8`); VidMoly `<title>` içindeki tam IMDb kimliği (`tt...`) ve yıl zorunludur. Dublaj `claimedAudioLanguages:['tr']`, altyazılı sekme `burnedSubtitleBasis:'site-label'` (DiziBox/JetFilmizle deseni); HLS indirilemez.
+  - Elenen video adayları:
+    - **SelcukFlix (`selcukflix.app`):** Sayfa şifresi çözülse de gömülü `four.pichive.online` Cloudflare 403 engeli veriyor; aşılmadı.
+    - **SetFilmizle (`setfilmizle.ltd`):** Oynatıcı istemci anti-bot imza başlığı (`SPG_A`) istiyor; taklit edilmedi.
+    - **VidSrc (`vidsrc.sh`):** `stream_urls` çözümü uzak WebAssembly (`vsdec.js`) istiyor, `cast_urls` captcha korumalı; uzak WASM çalıştırılmaz ve captcha aşılmaz.
+    - **Diğer elenenler:** `hdfilmcehennemi`, `sezonlukdizi`, `dizigom`, `dizilla`, `yabancidizi`, `fullhdfilmizlesene`, `webteizle`, `filmmakinesi`, `vidsrc.xyz/cc/icu`, `autoembed`, `moviesapi`, `rivestream`, `flystream` (ağ/TLS/Cloudflare/bot engeli).
+
 ## 28 Kasım 2026 — 2.0.7 dizi bölümü süre penceresi
 
 - **Sıkı ±%10 süre penceresi dizide yalnız bölümün kendi süresiyle uygulanır.**
   - TV hedefinin `runtimeMinutes` değeri `episode_run_time[0]`, yani dizinin genel bölüm süresidir. Pilot ve final bundan %10'dan fazla sapabilir.
   - `probe.cjs` sıkı pencereyi film için veya `identity.runtimeBasis === 'episode'` olan dizi bölümü için uygular. Diğer dizi adayları geniş pencereyi (0,7–1,35) alır.
-  - `runtimeBasis:'episode'` değerini yalnız TMDB sezon yanıtından bölüm süresini okuyan kaynak koyar: Goojara ve MoviesDrive'ın 2+ sezon yolu.
+  - `runtimeBasis:'episode'` değerini yalnız TMDB sezon yanıtından bölüm süresini okuyan kaynak koyar: Goojara ve MoviesDrive'ın 2+ sezon yolu. `resolveSeasonEpisode` istenen bölümün kendi `runtime` değerini döndürür.
   - Geniş pencere kimlik denetimi değildir; dizi adı, sezon ve bölüm eşleşmesi kaynakların kendi kurallarıyla aynen sürer.
-- **Archive ve Waploaded için ayrı sıkı istisna konmadı.**
-  - Archive'da 0,1 yalnız zayıf bağlamalarda (yıl başlıkta, yerel ad, takma ad, kimlik-yıl) verilir. Bu yüzden genişleme orada kimlik riskini artırabilir.
-  - 14 bölümlük TV kapsamında yalnız-geniş-pencereyle kabul edilen satırlar sarmalayıcıyla sayıldı. Hepsi HDRezka'dandı (Stranger Things S5E2, ×1,206). Aynı süre DiziBak'ın bağımsız dosyasında da vardı. Archive ve Waploaded'dan böyle satır yoktu.
-  - **Tetikleyici:** Archive veya Waploaded'dan yalnız geniş pencereyle gelen bir dizi satırı yanlış bölüm/dizi çıkarsa o kaynak için sıkı pencere geri konur.
-- **Upstream kilidi ana dal `6a4c781`'e taşındı.** 6 dosya farkı okundu:
-  - Usenet kaynak grubu, profil önyüklemesi, iOS MPV'de bir Vulkan seçeneğinin kaldırılması, Android ses eşlemeli altyazı.
+- **Archive ve Waploaded dizi adaylarında 2.0.6 davranışı korunur (`strictShowRuntime:true`).**
+  - Archive'da 0,1 yalnız zayıf bağlamalarda (yıl başlıkta, yerel ad, takma ad, kimlik-yıl) verilir; sıkı pencere orada kimlik desteğidir. Waploaded da aynı bayrakla sıkı kalır.
+  - Hata yalnız Goojara ve HDRezka'da görüldü.
+  - 14 bölümlük TV kapsamında, yalnız geniş pencereyle kabul edilen satırlar sarmalayıcıyla sayıldı. Hepsi HDRezka'dandı (Stranger Things S5E2, ×1,206); aynı süre DiziBak'ın bağımsız dosyasında da vardı.
+  - Archive ve Waploaded hakkında bu sayım kanıt değildir: Waploaded hiç aday vermedi, Archive yalnız pinli dosya verdi.
+  - Bu iki kaynakta uzun pilot yine reddedilebilir. Gevşetme ancak doğru bölüm dosyasının reddedildiği bir örnek görülürse ve kimlik bağı güçlüyse yapılır.
+- **Upstream kilidi ana dal `6a4c781`'e taşındı.** 6 dosya farkının tamamı okundu:
+  - Usenet kaynak grubu ve profil önyüklemesi.
+  - iOS MPV'de bir Vulkan seçeneğinin kaldırılması.
+  - Android'de AutoSync için ses tabanlı yedek, gece modu ve Usenet başlangıç ölçümü.
   - 17 ABI denetimi geçti. Sürüm etiketi değişmedi.
 - **SeiCode 1. sezon boşluğu hata değil.** Detay yanıtı yalnız sitenin barındırdığı sezonları listeliyor (Solo Leveling yalnız 2, Jujutsu Kaisen yalnız 3). Frieren ve Death Note aramada yok. Sezon eşleme kuralı değişmedi.
 

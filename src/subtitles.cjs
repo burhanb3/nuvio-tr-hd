@@ -1,6 +1,12 @@
 'use strict';
 const { safeUrl, cleanHeaders, mapLimit } = require('./util.cjs');
 const { matchesIdentity } = require('./matching.cjs');
+const { parseCues, cueAnchors } = require('./subtitle-sync.cjs');
+
+const HEX = Array.from({ length: 256 }, (_, i) => '%' + i.toString(16).padStart(2, '0'));
+const UTF8_DECODER = typeof TextDecoder === 'function' ? (() => {
+  try { return new TextDecoder('utf-8', { fatal: true }); } catch { return null; }
+})() : null;
 
 function isTurkish(language) {
   return subtitleLanguage(language) === 'tr';
@@ -14,13 +20,22 @@ function subtitleKey(track) {
   return track.url+JSON.stringify(Object.entries(cleanHeaders(track.headers)).sort());
 }
 function selectSubtitles(tracks, perLanguage = 4) {
-  const seen=new Set(),contents=new Set(),counts={tr:0,en:0},result=[];
+  const seen=new Set(),contents=new Set(),counts={tr:0,en:0},syntheticCounts={tr:0,en:0},result=[];
   for(const track of tracks.slice().sort((a,b)=>
     (subtitleLanguage(a.language)==='en'?1:0)-(subtitleLanguage(b.language)==='en'?1:0)||(b._score||0)-(a._score||0))) {
     const language=subtitleLanguage(track.language);
     const key=subtitleKey(track);
-    if(!language||counts[language]>=perLanguage||seen.has(key)||track._contentKey&&contents.has(track._contentKey))continue;
-    seen.add(key);if(track._contentKey)contents.add(track._contentKey);counts[language]++;result.push(track);
+    if(!language||seen.has(key)||track._contentKey&&contents.has(track._contentKey))continue;
+    if(track._syntheticSync){
+      // Keep at most 1 auto-synced track per language without taking away a
+      // slot from the 4 regular HTTP tracks (needed for offline download & manual tuning).
+      if(syntheticCounts[language]>=1)continue;
+      syntheticCounts[language]++;
+    } else {
+      if(counts[language]>=perLanguage)continue;
+      counts[language]++;
+    }
+    seen.add(key);if(track._contentKey)contents.add(track._contentKey);result.push(track);
   }
   return result;
 }
@@ -54,60 +69,71 @@ async function subtitleSlot(http, task, language) {
   finally{if(pool.waiting.length)pool.waiting.shift()();else pool.active--;}
 }
 
+async function fetchSubtitlePayload(http, url, headers, language, options = {}) {
+  const key = url + JSON.stringify(headers);
+  if (!http.subtitleCache) http.subtitleCache = new Map();
+  if (!http.subtitleCache.has(key)) http.subtitleCache.set(key, subtitleSlot(http, async () => {
+    const result = await http.request(url, { headers, timeoutMs: options.timeoutMs || 9000, nativeGroup: language === 'en' ? 'subtitle-body-en' : 'subtitle-body' });
+    if (!result || /html|zip|gzip|json/.test(result.response.headers.get('content-type') || '')) return null;
+    const bytes = new Uint8Array(await result.response.arrayBuffer());
+    if (!bytes.length || bytes.length > 262144) return null;
+    // Decode/inspect a shared body once per search, rather than once for
+    // every video mirror. Diagnostics contain counts/flags, never cue text.
+    const text = decodeUtf8(bytes), format = text && subtitleFormat(text);
+    http.note?.({ stage: 'subtitle_text', invalidUtf8: text === null,
+      turkishCharacters: /[şŞğĞıİçÇöÖüÜ]/.test(text || ''), combiningCharacters: /[\u0300-\u036f]/.test(text || ''),
+      inlineFont: /<font\b|font-family\s*:|\{\\fn/i.test(text || ''), mojibake: /Å[ŸžŞş]|Ä[±°Ÿž]|Ã[¶¼§–œ‡]/.test(text || '') });
+    // Nuvio downloads the original URL again. We cannot repair its remote
+    // bytes here, but can skip broken encodings in favour of clean tracks.
+    const corrupted = /\uFFFD|Å[ŸžŞş]|Ä[±°Ÿž]|Ã[¶¼§–œ‡]/.test(text || '');
+    if (!format || corrupted) return null;
+    let fingerprint = 2166136261;
+    for (let i = 0; i < bytes.length; i++) fingerprint = Math.imul(fingerprint ^ bytes[i], 16777619) >>> 0;
+    // Parse compact cue timings once so alignment/retiming can reuse them without re-fetching.
+    const cues = parseCues(text);
+    const anchors = cueAnchors(cues);
+    const lastCue = cues.length ? cues[cues.length - 1].end : lastCueSeconds(text);
+    return { url: result.url, format, lastCue, contentKey: bytes.length + ':' + fingerprint, anchors, cues };
+  }, language));
+  return http.subtitleCache.get(key);
+}
+
 async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
   const seen = new Set();
-  const entries = candidate.subtitles.slice(0, 240).sort((a,b)=>(subtitleLanguage(a?.language||a?.lang||a?.lang_code)==='en'?1:0)-(subtitleLanguage(b?.language||b?.lang||b?.lang_code)==='en'?1:0)).filter(sub => {
+  const entries = candidate.subtitles.slice(0, 240).filter(sub => {
     if (!sub || !subtitleLanguage(sub.language || sub.lang || sub.lang_code)) return false;
     if (sub.identity && !matchesIdentity(sub.identity, target)) return false;
     const url = safeUrl(sub.url, candidate.subtitleBase, allowHttp);
-    const key=subtitleKey({...sub,url});
+    const key = subtitleKey({ ...sub, url });
     if (!url || seen.has(key) || /\.(zip|ass|ssa|rar)(?:\/?$|[?#])/i.test(url)) return false;
     seen.add(key);
     return true;
-  }).sort((a,b)=>(subtitleLanguage(a.language||a.lang||a.lang_code)==='en'?1:0)-(subtitleLanguage(b.language||b.lang||b.lang_code)==='en'?1:0));
-  const limits={tr:12,en:8},ordinals={tr:0,en:0};
-  const selected=entries.filter(sub=>--limits[subtitleLanguage(sub.language||sub.lang||sub.lang_code)]>=0)
-    .map(sub=>({...sub,_ordinal:++ordinals[subtitleLanguage(sub.language||sub.lang||sub.lang_code)]}));
+  }).sort((a, b) => (subtitleLanguage(a.language || a.lang || a.lang_code) === 'en' ? 1 : 0) - (subtitleLanguage(b.language || b.lang || b.lang_code) === 'en' ? 1 : 0));
+  const limits = { tr: 12, en: 8 }, ordinals = { tr: 0, en: 0 };
+  const selected = entries.filter(sub => --limits[subtitleLanguage(sub.language || sub.lang || sub.lang_code)] >= 0)
+    .map(sub => ({ ...sub, _ordinal: ++ordinals[subtitleLanguage(sub.language || sub.lang || sub.lang_code)] }));
   const loadTrack = async (sub, index) => {
     if (http.expired()) return null;
     const url = safeUrl(sub.url, candidate.subtitleBase, allowHttp);
     // Subtitle credentials are explicit; video credentials never cross over.
     const headers = cleanHeaders(sub.headers);
-    const key = url + JSON.stringify(headers);
-    if (!http.subtitleCache) http.subtitleCache = new Map();
-    if (!http.subtitleCache.has(key)) http.subtitleCache.set(key, subtitleSlot(http, async () => {
-      const language=subtitleLanguage(sub.language||sub.lang||sub.lang_code);
-      const result = await http.request(url, { headers, timeoutMs: 9000, nativeGroup:language==='en'?'subtitle-body-en':'subtitle-body' });
-      if (!result || /html|zip|gzip|json/.test(result.response.headers.get('content-type') || '')) return null;
-      const bytes = new Uint8Array(await result.response.arrayBuffer());
-      if (!bytes.length || bytes.length > 262144) return null;
-      // Decode/inspect a shared body once per search, rather than once for
-      // every video mirror. Diagnostics contain counts/flags, never cue text.
-      const text = decodeUtf8(bytes), format = text && subtitleFormat(text);
-      http.note?.({ stage: 'subtitle_text', invalidUtf8: text === null,
-        turkishCharacters: /[şŞğĞıİçÇöÖüÜ]/.test(text || ''), combiningCharacters: /[\u0300-\u036f]/.test(text || ''),
-        inlineFont: /<font\b|font-family\s*:|\{\\fn/i.test(text || ''), mojibake: /Å[ŸžŞş]|Ä[±°Ÿž]|Ã[¶¼§–œ‡]/.test(text || '') });
-      // Nuvio downloads the original URL again. We cannot repair its remote
-      // bytes here, but can skip broken encodings in favour of clean tracks.
-      const corrupted = /\uFFFD|Å[ŸžŞş]|Ä[±°Ÿž]|Ã[¶¼§–œ‡]/.test(text || '');
-      if(!format||corrupted)return null;
-      let fingerprint=2166136261;
-      for(const byte of bytes)fingerprint=Math.imul(fingerprint^byte,16777619)>>>0;
-      // Keep only the reusable evidence, not every full subtitle body. Many
-      // quality/mirror choices share the same cues in a memory-limited VM.
-      return {url:result.url,format,lastCue:lastCueSeconds(text),contentKey:bytes.length+':'+fingerprint};
-    },subtitleLanguage(sub.language||sub.lang||sub.lang_code)));
-    const result = await http.subtitleCache.get(key);
+    const language = subtitleLanguage(sub.language || sub.lang || sub.lang_code);
+    const result = await fetchSubtitlePayload(http, url, headers, language);
     if (!result) return null;
     // Nuvio decodes UTF-8; reject compressed/HTML bodies and malformed cues.
     const { format } = result;
     let match = sub._match;
+    // Reject obvious half-film / split-CD subtitles even when only TMDB runtime is available.
+    const tmdbDur = Number(options.tmdbDuration);
+    if (!match?.exactOverride && sub._scope !== 'paired' && !(match?.score >= 95) && tmdbDur > 1800 && result.lastCue > 0 && result.lastCue < tmdbDur * 0.60) {
+      return null;
+    }
     if (match?.requireDuration) {
       const last = result.lastCue, duration = options.videoDuration;
       const close = duration > 0 && last / duration >= 0.9 && last / duration <= 1.01 && Math.abs(duration - last) <= 420;
-      if (close) match = { score: 65 + Math.max(0,4-Math.floor(Math.abs(duration-last)/60)), label: 'Süre uyumu; senkron doğrulanmadı' };
+      if (close) match = { score: 65 + Math.max(0, 4 - Math.floor(Math.abs(duration - last) / 60)) + (match.fpsAdjust || 0), label: 'Süre uyumu; senkron doğrulanmadı' };
       else if (match.allowFilmFallback && duration > 0 && last / duration >= 0.75 && last / duration <= 1.03)
-        match = { score: 35, label: 'Aynı film; sürüm/senkron belirsiz' };
+        match = { score: 35 + (match.fpsAdjust || 0), label: 'Aynı film; sürüm/senkron belirsiz' };
       else return null;
     }
     const label = match ? ` · ${match.label}` : '';
@@ -115,23 +141,25 @@ async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
       .replace(/[\r\n\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').slice(0, 130);
     const fps = Number(sub.fpsMilli) > 0 ? ` · ${(Number(sub.fpsMilli) / 1000).toFixed(3)} fps` : '';
     const provider = sub._subtitleProvider ? ` · ${sub._subtitleProvider}` : '';
-    const language=subtitleLanguage(sub.language||sub.lang||sub.lang_code),languageName=language==='tr'?'Türkçe':'İngilizce';
+    const languageName = language === 'tr' ? 'Türkçe' : 'İngilizce';
     return { url: result.url, language, name: `${languageName} · ${format.toUpperCase()}${provider} · ${String(sub._ordinal || index + 1).padStart(2, '0')} · ${release}${fps}${label}`,
       _contentKey: result.contentKey,
+      ...(options.keepMeta ? { _payloadKey: url + JSON.stringify(headers), _scope: sub._scope, _subtitleProvider: sub._subtitleProvider, _release: release } : {}),
       ...(options.keepScore ? { _score: match?.score || 90 } : {}), ...(Object.keys(headers).length ? { headers } : {}) };
   };
-  const tracks = [], collected = new Set();
+  const tracks = [], collected = new Set(), langCounts = { tr: 0, en: 0 };
   const acceptTrack = track => {
-    if(!track||collected.has(track._contentKey)||tracks.filter(t=>t.language===track.language).length>=4)return;
-    collected.add(track._contentKey);tracks.push(track);
+    if (!track || collected.has(track._contentKey) || langCounts[track.language] >= 4) return;
+    collected.add(track._contentKey); langCounts[track.language]++; tracks.push(track);
     // Keep a validated fast track even if another body in the same batch stalls.
-    if(options.onTrack)options.onTrack(track);
+    if (options.onTrack) options.onTrack(track);
   };
   // Try later alternatives when an earlier URL is broken. Stop after four
-  // distinct valid bodies, instead of waiting on every subtitle in a release.
-  for (let offset = 0; offset < selected.length && tracks.length < 8 && !http.expired(); offset += 2) {
-    await mapLimit(selected.slice(offset, offset + 2).filter(sub=>tracks.filter(t=>t.language===subtitleLanguage(sub.language||sub.lang||sub.lang_code)).length<4),2,
-      async (sub,index) => acceptTrack(await loadTrack(sub,offset+index)));
+  // distinct valid bodies per language, instead of waiting on every subtitle in a release.
+  for (let offset = 0; offset < selected.length && tracks.length < 8 && !http.expired(); offset += 3) {
+    const batch = selected.slice(offset, offset + 3).filter(sub => langCounts[subtitleLanguage(sub.language || sub.lang || sub.lang_code)] < 4);
+    if (!batch.length) continue;
+    await mapLimit(batch, 3, async (sub, index) => acceptTrack(await loadTrack(sub, offset + index)));
   }
   // Same payload mirrored at two URLs is one subtitle, not two choices.
   const contents = new Set();
@@ -140,11 +168,20 @@ async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
 }
 
 function decodeUtf8(bytes) {
+  if (UTF8_DECODER) {
+    try { return UTF8_DECODER.decode(bytes); } catch { return null; }
+  }
   try {
-    // QuickJS/Nuvio TextDecoder support varies. This avoids a Node dependency.
-    let encoded = '';
-    for (const b of bytes) encoded += '%' + b.toString(16).padStart(2, '0');
-    return decodeURIComponent(encoded);
+    // Fast chunked percent-encoding fallback when TextDecoder is unavailable.
+    const len = bytes.length;
+    const chunks = [];
+    for (let i = 0; i < len; i += 4096) {
+      const end = Math.min(len, i + 4096);
+      let part = '';
+      for (let j = i; j < end; j++) part += HEX[bytes[j]];
+      chunks.push(part);
+    }
+    return decodeURIComponent(chunks.join(''));
   } catch { return null; }
 }
-module.exports = { isTurkish, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages, subtitleFormat, loadSubtitles, decodeUtf8, lastCueSeconds };
+module.exports = { isTurkish, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages, subtitleFormat, loadSubtitles, fetchSubtitlePayload, decodeUtf8, lastCueSeconds };

@@ -119,7 +119,7 @@ async function resolveDownload(http, page, target) {
       releaseName, identity: target, _identityBound: true, _scope: 'title' }] : [];
   return { url: video, filename: slug.replace(/-\d{4,10}-(mkv|mp4)$/i, '.$1'), headers: { Referer: filePage.url },
     source: 'Waploaded', identity: target, identityConfidence: target.imdbId && text.includes(target.imdbId) ? 100 : 90,
-    requireDuration: true, ...(target.runtimeMinutes > 0 ? { durationTolerance: 0.1 } : {}),
+    requireDuration: true, ...(target.runtimeMinutes > 0 ? { durationTolerance: 0.1, strictShowRuntime: true } : {}),
     ...(declared ? { claimedAudioLanguages: [audioCode(declared)] } : {}), subtitles, subtitleBase: filePage.url };
 }
 async function scanWaploaded(http, target) {

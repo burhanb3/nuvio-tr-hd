@@ -1,17 +1,38 @@
 # Sürüm notları
 
+## 2.0.8 — 25 Aralık 2026
+
+- **Otomatik altyazı senkronizasyonu (MPV için `SENKRON` izi + 4 orijinal HTTP izi korunur):**
+  - Kaynakla eşlenmiş İngilizce altyazı, yüksek güvenli referans veya HLS tek-VTT altyazı izi varsa Türkçe altyazıların zamanlaması ±10 dk kayma, 23.976/24/25/29.97 FPS farkı ve sahne kesiti kaymalarına karşı ölçülür.
+  - Mevcut bir HTTP Türkçe altyazı zaten senkronsa `Senkron doğrulandı` etiketiyle en üste çıkarılır; gereksiz sentetik iz üretilmez.
+  - Tüm HTTP Türkçe altyazılar kayıksa (ör. Nuvio'nun ±60 sn manuel sınırını aşan Paris, Texas sürümleri) MPV için yeniden zamanlanmış `Türkçe · SENKRON` (`memory://`) izi en üste eklenir; 4 orijinal HTTP Türkçe altyazı indirme ve Nuvio manuel gecikme ayarı için altta korunur. `autoSyncSubtitles` ayarıyla kapatılabilir.
+  - MP4 (`mdhd`/`stts`) ve MKV (`DefaultDuration`) ek ağ isteği açmadan video FPS'ini okur; 25↔23.976 FPS uyumsuzluğu puanlamada düşürülür, bölünmüş CD1/CD2/yarım altyazılar elenir (film başlığında `Part` geçen yapımlar korunur), kesik dosya adları yanlış "Tam sürüm" puanı almaz.
+- **Yeni anahtarsız altyazı kaynakları:**
+  - **SubSense** (yalnız Türkçe; makine çeviri `SubtitleCat`, `Xray` ve `.sub` filtrelenir, UTF-8 YTS-Subs ve ek SRT'ler eklenir).
+  - **Addic7ed / Gestdown** (yalnız diziler; TMDB kimliğiyle sıkı bağlanır, ek UTF-8 TR ve sürüm etiketli EN senkron referansları sağlar).
+- **Genel performans iyileştirmeleri:**
+  - `normalizeTitle` önbelleği, `http.cjs` yönlendirme başına tek URL ayrıştırması, `TextDecoder` ile hızlı UTF-8 doğrulama, ayrıştırılmış altyazı gövde önbelleği, MP4 son-blok hash yeniden kullanımı (1 Range RTT tasarrufu), memoize edilmiş TMDB çeviri/sezon çağrıları, `sourceJobs` paralelliği (4 → 5), `Internet Archive` 11 sn bütçe + 3 paralel metadata ve sağlayıcılarda ağ/zaman aşımı hatalarında erken çıkış.
+  - Canlı Node A/B ölçümlerinde `Stranger Things S1E1` ana liste 12,0 sn → 4,5 sn, `Hızlı İzle` 5,3 sn → 3,5 sn, `The Matrix` Archive taraması 9,3 sn → 1,96 sn.
+- **Yeni çevrimiçi film sağlayıcısı: HDFilmIzle (`hdfilmizle.biz` → VidMoly HLS):**
+  - `Hızlı İzle` ve online taramaya Türkçe dublajlı ve Türkçe altyazılı film akışları eklendi (`hdfilmizleEnabled`). Arama ad/yıl + VidMoly oynatıcı başlığındaki tam IMDb kimliğiyle doğrulanır; yanlış IMDb'li kurgular reddedilir. Yalnız çevrimiçi izleme içindir, indirilemez.
+- 419 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.7 — 28 Kasım 2026
 
 - **Düzeltme: dizilerde süresi ortalamadan farklı bölümler (uzun pilot, final) artık atılmıyor.**
-  - Bölüm dosyasının süresi TMDB'nin dizi geneli bölüm süresiyle ±%10 içinde aranıyordu. Pilot ya da final bu değerden uzun olunca doğru dosya reddediliyordu. Bu durum HDRezka, Goojara, FzTvSeries, Waploaded, Pixeldrain ve bazı Archive bağlamalarında görülüyordu.
+  - Bölüm dosyasının süresi TMDB'nin dizi geneli bölüm süresiyle ±%10 içinde aranıyordu. Pilot ya da final bu değerden uzun olunca doğru dosya reddediliyordu. Bu Goojara ve HDRezka'da görüldü. Aynı kural FzTvSeries ve Pixeldrain dizi dosyalarında da geçerliydi.
   - Artık ±%10 yalnız bölümün kendi TMDB süresi bilindiğinde uygulanır. Yalnız dizi geneli süre varsa geniş pencere (%70–%135) kullanılır. Filmler değişmedi.
+  - Archive (zayıf ad bağlamaları) ve Waploaded dizi dosyalarında eski sıkı pencere korunur. Orada süre denetimi kimlik bağını destekliyor.
   - Dizi adı, sezon ve bölüm kimlik denetimleri değişmedi.
   - Goojara bölümün kendi süresini TMDB sezon bilgisinden alır. MoviesDrive 2. ve sonraki sezonlarda bunu zaten yapıyordu.
-  - Canlı örnek: Stranger Things S5E2'de HDRezka'nın 58 dk'lık dosyaları artık geliyor. Dizi geneli süre 48 dk. Aynı süre DiziBak'ın ayrı dosyasında da ölçüldü.
+  - Canlı örnekler:
+    - Stranger Things S5E2'de HDRezka'nın 58 dk'lık dosyaları geliyor. Dizi geneli süre 48 dk olduğundan eski kural bunları reddederdi. Aynı süre DiziBak'ın ayrı dosyasında da ölçüldü.
+    - Breaking Bad S1E1'de HDRezka simülasyonda eski kuralla 0, yeni kuralla 4 satır verdi.
 - **Test turu (bu bilgisayarda canlı Node; ağ bu sırada birkaç kez koptu, kopan vakalar yeniden denendi):**
   - **Filmler:** 23 filmin hepsinde indirilebilir dosya ve Türkçe altyazılı küçük dosya bulundu (2–14 dosya).
   - **Diziler:**
-    - 14 bölümün 13'ünde dosya bulundu. Breaking Bad S1E1'de 6 dosya geldi (önceki raporda 3).
+    - 14 bölümün 13'ünde dosya bulundu.
+    - Breaking Bad S1E1'de bu raporda 6 dosya geldi (önceki raporda 3). Fark sunucu değişkenliğinden geliyor: rapor aracı bu bölümde zaten bölümün kendi süresini kullanıyor.
     - Shameless S1E1'de 0: tek kaynağı olan FzTvSeries'in sunucusu bu bilgisayardan açılmadı.
 - **Bilinen dış durumlar (kod değişmedi):**
   - FzTvSeries ve FzMovies sunucuları bu bilgisayardan açılmıyor.
@@ -19,7 +40,7 @@
   - SeiCode yalnız bazı sezonları barındırıyor (Solo Leveling 2. sezon, Jujutsu Kaisen 3. sezon). Frieren ve Death Note sitede yok.
   - PlayIMDb 403 veriyor, CizgiMax akış sunucusu 502 veriyor (Drive satırı geliyor), tau-video bazen 429 veriyor.
 - **Nuvio ana dalı (sürüm hâlâ 1.0.1):**
-  - Yerleşik Usenet araması ve yalnız Android'de ses eşlemeli altyazı eklendi.
+  - Yerleşik Usenet araması eklendi. Yalnız Android'de otomatik altyazı eşleme için ses tabanlı yedek ve gece modu eklendi.
   - Eklenti arayüzü değişmedi. Farklar okundu ve kilit güncellendi.
 - 403 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon, online oynatma, tam oynatma ve indirme testi yapılmadı.
 

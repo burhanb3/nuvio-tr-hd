@@ -67,7 +67,10 @@ async function scanDiziBox(http,target){
   for(const slug of slugs(target)){
     if(http.expired())break;
     // Unknown slugs redirect to the home page; the heading is the identity check.
-    page=await tail(`${ORIGIN}/${slug}-${target.season}-sezon-${target.episode}-bolum-izle/`);
+    const url=`${ORIGIN}/${slug}-${target.season}-sezon-${target.episode}-bolum-izle/`;
+    page=await tail(url);
+    // Stop trying alternate slugs when the origin timed out or failed at transport level.
+    if(!page&&(http.failureFor?.(url)?.reason==='timeout_or_network'||http.unavailable?.(url)))break;
     if(page&&(heading=episodeHeading(page.text,target)))break;
   }
   const series=heading&&seriesAddress(page.text);

@@ -39,6 +39,7 @@ function inspectPlaylist(text, base) {
       const info = attributes(line.slice(13));
       const uri = safeUrl(info.URI, base);
       if (uri || info.TYPE === 'AUDIO' && !info.URI) media.push({ type: info.TYPE, group: info['GROUP-ID'], language: info.LANGUAGE || languageCode(info.NAME),
+        forced: /^YES$/i.test(info.FORCED || '') || /\bforced\b/i.test(info.NAME || ''),
         line: uri ? line.replace(/URI="[^"]*"/, `URI="${uri}"`) : line, url: uri });
     }
   }
@@ -133,6 +134,15 @@ async function inspectHls(http, text, url, candidate, options = {}) {
   const audioLanguages = [...new Set(master.media.filter(m => m.type === 'AUDIO' && groups.has(m.group) && m.language).map(m => m.language))];
   const subtitleGroups=new Set(master.variants.map(v=>v.subtitlesGroup).filter(Boolean));
   const subtitleLanguages=[...new Set(master.media.filter(m=>m.type==='SUBTITLES'&&subtitleGroups.has(m.group)).map(m=>languageCode(m.language)).filter(Boolean))];
+  const hlsSubtitleUrls = master.media
+    .filter(m => m.type === 'SUBTITLES' && m.url && !m.forced && (!subtitleGroups.size || subtitleGroups.has(m.group)))
+    .sort((a, b) => {
+      const rank = lang => { const c = languageCode(lang); return c === 'en' ? 0 : c === 'tr' ? 1 : 2; };
+      return rank(a.language) - rank(b.language);
+    })
+    .map(m => ({ url: m.url, language: languageCode(m.language) || m.language || 'und' }))
+    .filter((item, idx, arr) => arr.findIndex(x => x.url === item.url) === idx)
+    .slice(0, 2);
   const variantSubtitles=variant=>[...new Set(master.media.filter(m=>m.type==='SUBTITLES'&&m.group===variant.subtitlesGroup).map(m=>languageCode(m.language)).filter(Boolean))];
   // A working master must not wait for every rendition and segment HEAD.
   // Native iOS fetches are not cancelled by the JS deadline; avoid starting
@@ -154,6 +164,7 @@ async function inspectHls(http, text, url, candidate, options = {}) {
       .sort((a,b) => Math.min(a.width,a.height) - Math.min(b.width,b.height));
     const sizes = renditions.map(r => r.sizeEstimate).filter(Boolean);
     return { url, container: 'hls', dimensions: null, size: null, downloadable: false, live:master.live, renditions, resolutionOptions, audioLanguages, subtitleLanguages,
+      ...(hlsSubtitleUrls.length ? { hlsSubtitleUrls } : {}),
       resolutionEvidence: resolutionOptions.length ? 'hls-manifest' : null,
       sizeEstimate: sizes.length ? { minimum: Math.min(...sizes.map(s=>s.minimum)), maximum: Math.max(...sizes.map(s=>s.maximum)),
         basis: master.variants.every(v=>!!v.averageBandwidth) ? 'average-bitrate' : 'peak-or-average-bitrate', durationSource } : null,
@@ -210,6 +221,7 @@ async function inspectHls(http, text, url, candidate, options = {}) {
   });
   return { url, container: 'hls', dimensions: null, size: null, downloadable: false, live,
     renditions, audioLanguages, subtitleLanguages,
+    ...(hlsSubtitleUrls.length ? { hlsSubtitleUrls } : {}),
     resolutionOptions, resolutionEvidence: resolutionOptions.length ? 'hls-manifest' : null,
     sizeEstimate, ...(duration ? { duration, durationSource } : {}) };
 }

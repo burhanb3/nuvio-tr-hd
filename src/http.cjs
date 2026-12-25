@@ -19,13 +19,16 @@ function createHttp({ fetchImpl, allowHttp = false, timeoutMs = 4500, deadline =
   // (e.g. /subtitles/... 200, /subtitle/... 502), so 5xx is also tracked
   // per first path segment, beside the whole origin.
   const serverKeys = target => { const parsed = new URL(target); return ['o:' + parsed.origin, 'p:' + parsed.origin + '/' + parsed.pathname.split('/')[1]]; };
-  const blockedReason = target => {
-    const host = new URL(target).hostname, family = health.get('f:' + familyOf(host));
+  const blockedReason = (parsed) => {
+    const family = health.get('f:' + familyOf(parsed.hostname));
     if (family && family.ok === 0 && family.network >= 2) return 'host_unreachable';
-    if (serverKeys(target).some(key => { const value = health.get(key); return value && value.ok === 0 && value.server >= 3; })) return 'server_unavailable';
+    const o = health.get('o:' + parsed.origin);
+    if (o && o.ok === 0 && o.server >= 3) return 'server_unavailable';
+    const p = health.get('p:' + parsed.origin + '/' + parsed.pathname.split('/')[1]);
+    if (p && p.ok === 0 && p.server >= 3) return 'server_unavailable';
     return null;
   };
-  const unavailable = target => { try { const url = safeUrl(target, undefined, allowHttp); return !!url && !!blockedReason(url); } catch { return false; } };
+  const unavailable = target => { try { const url = safeUrl(target, undefined, allowHttp); return !!url && !!blockedReason(new URL(url)); } catch { return false; } };
   const hostFailed = target => { try { return failedHosts.has(new URL(target).hostname); } catch { return false; } };
   const isRateLimited = target => { try { return (rateLimited.get(new URL(target).origin) || 0) > Date.now(); } catch { return false; } };
   let closed = false;
@@ -56,8 +59,11 @@ function createHttp({ fetchImpl, allowHttp = false, timeoutMs = 4500, deadline =
     if (!url || expired()) return null;
     // A form POST is denied per body: one rejected source index must not
     // block the same endpoint for another index.
-    const denialKey=JSON.stringify([options.method||'GET',url,Object.entries(options.headers||{}).sort(),typeof options.body==='string'?options.body:'']);
-    if(denied.has(denialKey))return null;
+    const hdrKeys = options.headers ? Object.keys(options.headers) : null;
+    const denialKey = (!hdrKeys || !hdrKeys.length) && typeof options.body !== 'string'
+      ? `${options.method || 'GET'}|${url}`
+      : JSON.stringify([options.method || 'GET', url, hdrKeys ? Object.entries(options.headers).sort() : [], typeof options.body === 'string' ? options.body : '']);
+    if (denied.has(denialKey)) return null;
     const started = Date.now();
     const requestedTimeout = Number.isFinite(localTimeout) ? Math.max(1, Math.min(localTimeout, 20000)) : timeoutMs;
     const end = Math.min(deadline, started + requestedTimeout);
@@ -66,29 +72,33 @@ function createHttp({ fetchImpl, allowHttp = false, timeoutMs = 4500, deadline =
     let skipped = null, transportError = false;
     const work = (async () => {
       for (let redirects = 0; redirects <= 3; redirects++) {
-        if (expired() || Date.now() >= end || (rateLimited.get(new URL(url).origin) || 0) > Date.now()) return null;
-        if ((skipped = blockedReason(url))) return null;
+        const parsed = new URL(url);
+        if (expired() || Date.now() >= end || (rateLimited.get(parsed.origin) || 0) > Date.now()) return null;
+        if ((skipped = blockedReason(parsed))) return null;
         let response;
         try {
           response = await fetchNetwork(url, { ...fetchOptions, ...(controller ? { signal: controller.signal } : {}), redirect: 'manual' }, nativeGroup, end);
         } catch (error) {
           // Our own abort (deadline/close) is not evidence against the host.
-          if (!controller?.signal.aborted && !expired()) { const host = new URL(url).hostname; stats('f:' + familyOf(host)).network++; failedHosts.add(host); transportError = true; }
+          if (!controller?.signal.aborted && !expired()) { const host = parsed.hostname; stats('f:' + familyOf(host)).network++; failedHosts.add(host); transportError = true; }
           throw error;
         }
         if (!response) return null;
-        const host = new URL(url).hostname;
+        const host = parsed.hostname;
         stats('f:' + familyOf(host)).ok++;
-        for (const key of serverKeys(url)) if (response.status >= 500) stats(key).server++; else stats(key).ok++;
+        const segKey = 'p:' + parsed.origin + '/' + parsed.pathname.split('/')[1];
+        if (response.status >= 500) { stats('o:' + parsed.origin).server++; stats(segKey).server++; }
+        else { stats('o:' + parsed.origin).ok++; stats(segKey).ok++; }
         emit({ stage: 'http', host, status: response.status, method: options.method || 'GET' });
         if ([301, 302, 303, 307, 308].includes(response.status)) {
           const next = safeUrl(response.headers.get('location'), url, allowHttp);
           if (!next || redirects === 3) return null;
           // Avoid leaking Authorization/Cookie to a different redirect origin.
-          if (new URL(next).origin !== new URL(url).origin && fetchOptions.headers && Object.keys(fetchOptions.headers).some(k => /authorization|cookie/i.test(k))) {
+          const nextOrigin = new URL(next).origin;
+          if (nextOrigin !== parsed.origin && fetchOptions.headers && Object.keys(fetchOptions.headers).some(k => /authorization|cookie/i.test(k))) {
             // Opt-in is only for fresh anonymous publisher sessions. Never
             // forward their cookie to the explicitly allowed public player.
-            if (Object.keys(fetchOptions.headers).some(k=>/authorization/i.test(k)) || new URL(next).origin!==publicCookieRedirectOrigin) return null;
+            if (Object.keys(fetchOptions.headers).some(k=>/authorization/i.test(k)) || nextOrigin!==publicCookieRedirectOrigin) return null;
             fetchOptions.headers=Object.fromEntries(Object.entries(fetchOptions.headers).filter(([key])=>!/cookie/i.test(key)));
           }
           url = next;
@@ -100,7 +110,8 @@ function createHttp({ fetchImpl, allowHttp = false, timeoutMs = 4500, deadline =
           if([401,403,404,410].includes(response.status))denied.add(denialKey);
           if (response.status === 429) {
             const retry = Number(response.headers.get('retry-after'));
-            rateLimited.set(new URL(finalUrl || url).origin, Date.now() + Math.max(1000, Math.min(60000, (retry || 30) * 1000)));
+            const rlOrigin = finalUrl && finalUrl !== url ? new URL(finalUrl).origin : parsed.origin;
+            rateLimited.set(rlOrigin, Date.now() + Math.max(1000, Math.min(60000, (retry || 30) * 1000)));
           }
           return null;
         }

@@ -99,4 +99,7 @@ test('Dizi bölümü: yalnız dizinin genel süresi biliniyorsa sıkı %10 yerin
  assert.equal(await run({...candidate,identity:{...target,runtimeBasis:'episode'}},3240),null);
  assert.equal((await run({...candidate,identity:{...target,runtimeMinutes:54,runtimeBasis:'episode'}},3240)).downloadable,true);
  assert.equal(await run({...candidate,identity:{...target,type:'movie',season:null,episode:null}},3240),null);
+ // Archive/Waploaded opt in to the strict window with a show-level value.
+ assert.equal(await run({...candidate,strictShowRuntime:true},3240),null);
+ assert.equal((await run({...candidate,strictShowRuntime:true},2700)).downloadable,true);
 });

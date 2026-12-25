@@ -5,8 +5,9 @@ const { loadHosted, registerDownloads, SERVICE_ORIGIN } = require('./hosted.cjs'
 const { resolveIdentity,resolveTranslatedTitles,resolveAlternativeTitles,resolveSeasonEpisode,resolveSeasonEpisodes,resolvePosterPaths } = require('./matching.cjs');
 const { probe } = require('./media/probe.cjs');
 const {languageCodes}=require('./media/languages.cjs');
-const { loadSubtitles, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
+const { loadSubtitles, fetchSubtitlePayload, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
 const { createSubtitleDiscovery, scoreSubtitle } = require('./subtitle-discovery.cjs');
+const { alignTimelines, retimeSrt, describeAlignment, parseCues, cueAnchors } = require('./subtitle-sync.cjs');
 const { safeUrl, mapLimit, qualityLabel } = require('./util.cjs');
 const { rankStreams } = require('./ranking.cjs');
 const { cardFields, subtitleLabel } = require('./media/presentation.cjs');
@@ -67,7 +68,7 @@ function formatResults(completed, settings, target) {
       title, url: video.url, quality: fields.quality, size: fields.size,
       language: fields.language, provider: 'Nuvio TR HD', type: video.container,
       ...(Object.keys(candidate.headers).length ? { headers: candidate.headers } : {}),
-      subtitles: subtitles.map(({ _score, ...subtitle }) => subtitle) };
+      subtitles: subtitles.map(({ url, language, name, headers }) => ({ url, language, name, ...(headers && Object.keys(headers).length ? { headers } : {}) })) };
   });
 }
 
@@ -123,6 +124,106 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         scheduleDeadline(started + totalBudgetMs);
       });
       const strictSubtitles = settings.subtitlePolicy === 'require';
+      const loadHlsReference = async (candidate, video) => {
+        if (!Array.isArray(video.hlsSubtitleUrls) || !video.hlsSubtitleUrls.length || http.expired()) return null;
+        if (!http.hlsRefCache) http.hlsRefCache = new Map();
+        for (const item of video.hlsSubtitleUrls) {
+          if (http.expired()) return null;
+          const headers = new URL(item.url).origin === new URL(video.url).origin ? candidate.headers :
+            Object.fromEntries(Object.entries(candidate.headers || {}).filter(([k]) => !/^(authorization|cookie)$/i.test(k)));
+          const key = item.url + JSON.stringify(headers);
+          if (!http.hlsRefCache.has(key)) {
+            http.hlsRefCache.set(key, (async () => {
+              const res = await http.text(item.url, { headers, timeoutMs: 2500, maxChars: 262144 });
+              if (!res?.text) return null;
+              const clean = res.text.replace(/^\uFEFF/, '').trimStart();
+              let vttText = null;
+              if (clean.startsWith('#EXTM3U')) {
+                const segs = clean.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+                if (segs.length !== 1) return null;
+                const segUrl = safeUrl(segs[0], res.url, allowHttp);
+                if (!segUrl) return null;
+                const segHeaders = new URL(segUrl).origin === new URL(item.url).origin ? headers : {};
+                const segRes = await http.text(segUrl, { headers: segHeaders, timeoutMs: 2500, maxChars: 262144 });
+                vttText = segRes?.text || null;
+              } else if (/^WEBVTT(?:[ \t\r\n]|$)/.test(clean) || /-->/.test(clean)) {
+                vttText = res.text;
+              }
+              if (!vttText) return null;
+              const cues = parseCues(vttText);
+              const anchors = cueAnchors(cues);
+              return anchors.length >= 25 ? { key, anchors } : null;
+            })().catch(() => null));
+          }
+          const loaded = await http.hlsRefCache.get(key);
+          if (loaded) return loaded;
+        }
+        return null;
+      };
+      const syncPairSubtitles = async (pair) => {
+        if (settings.autoSyncSubtitles === false || http.expired()) return;
+        const trTracks = pair.subtitles.filter(s => s.language === 'tr' && !s._syntheticSync);
+        if (!trTracks.length) return;
+        // Skip if a source-paired or exact file-hash Turkish subtitle is already present.
+        if (trTracks.some(s => s._scope === 'paired' || (s._score || 0) >= 100)) return;
+        let ref = null;
+        const refCandidate = pair.subtitles.find(s => s.language === 'en' && s._scope === 'paired' && s._payloadKey) ||
+          pair.subtitles.find(s => s.language === 'en' && (s._score || 0) >= 95 && s._payloadKey);
+        if (refCandidate && http.subtitleCache?.has(refCandidate._payloadKey)) {
+          const payload = await http.subtitleCache.get(refCandidate._payloadKey);
+          if (payload?.anchors?.length >= 25) ref = { key: refCandidate._payloadKey, anchors: payload.anchors };
+        }
+        if (!ref) ref = await loadHlsReference(pair.candidate, pair.video);
+        if (!ref || http.expired()) return;
+        if (!http.syncCache) http.syncCache = new Map();
+        if (!http.syncRetimedCache) http.syncRetimedCache = new Map();
+        let hasAlreadySynced = false;
+        let bestFix = null;
+        const updated = pair.subtitles.slice();
+        for (let i = 0; i < updated.length; i++) {
+          const track = updated[i];
+          if (track.language !== 'tr' || track._syntheticSync || !track._payloadKey) continue;
+          const payload = http.subtitleCache?.has(track._payloadKey) ? await http.subtitleCache.get(track._payloadKey) : null;
+          if (!payload?.anchors?.length || payload.anchors.length < 25) continue;
+          const alignKey = ref.key + '|' + payload.contentKey;
+          let fit = http.syncCache.get(alignKey);
+          if (fit === undefined) {
+            fit = alignTimelines(payload.anchors, ref.anchors);
+            http.syncCache.set(alignKey, fit || null);
+          }
+          if (!fit?.confident) continue;
+          if (fit.alreadySynced) {
+            hasAlreadySynced = true;
+            const cleanName = track.name.replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir)$/i, '');
+            updated[i] = { ...track, _score: Math.max(track._score || 0, 98), name: `${cleanName} · Senkron doğrulandı` };
+          } else {
+            const rankScore = fit.inlierRatio * 0.6 + fit.tightRatio * 0.4 - Math.min(0.15, fit.medianErr * 0.2);
+            if (!bestFix || rankScore > bestFix.rankScore) {
+              bestFix = { track, payload, fit, alignKey, rankScore };
+            }
+          }
+        }
+        if (!hasAlreadySynced && bestFix) {
+          let syncedTrack = http.syncRetimedCache.get(bestFix.alignKey);
+          if (syncedTrack === undefined) {
+            const srt = retimeSrt(bestFix.payload.cues, bestFix.fit);
+            if (srt) {
+              const provider = bestFix.track._subtitleProvider ? ` · ${bestFix.track._subtitleProvider}` : '';
+              const release = (bestFix.track._release || 'Alternatif altyazı').slice(0, 90);
+              syncedTrack = {
+                url: 'memory://' + srt,
+                language: 'tr',
+                name: `Türkçe · SENKRON${provider} · ${release} · ${describeAlignment(bestFix.fit)}`,
+                _score: 99,
+                _syntheticSync: true,
+              };
+            } else syncedTrack = null;
+            http.syncRetimedCache.set(bestFix.alignKey, syncedTrack);
+          }
+          if (syncedTrack) updated.unshift(syncedTrack);
+        }
+        pair.subtitles = selectSubtitles(updated);
+      };
       async function withProbeSlot(job) {
         if (active >= (lane === 'extraAnime' ? 1 : 3)) await new Promise(resolve => waiting.push(resolve));
         else active++;
@@ -136,7 +237,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         unique.set(key, candidate);
         if (/\.m3u8(?:$|[?#])/i.test(candidate.url) && settings.includeHls === false) { reject('hls_disabled'); return; }
         // CizgiMax checks its child playlist before the row exists; no second child GET or segment HEADs.
-        const lightweightHls = ['PlayIMDb', 'VixSrc', 'DiziYou', 'DiziBak', 'FilmModu','HDFilmDelisi','DiziBal','Purstream','KultFilmler','DiziBox','CizgiMax'].includes(candidate.source) && settings.detailedHlsMetadata !== true;
+        const lightweightHls = ['PlayIMDb', 'VixSrc', 'DiziYou', 'DiziBak', 'FilmModu','HDFilmDelisi','DiziBal','Purstream','KultFilmler','DiziBox','CizgiMax','HDFilmIzle'].includes(candidate.source) && settings.detailedHlsMetadata !== true;
         let unwantedAudio = false;
         const video = await withProbeSlot(() => probe(http, candidate, settings.includeHls !== false, settings.autoSubtitles !== false,
           { detailedHls: !lightweightHls,onUnwantedAudio:()=>{unwantedAudio=true;reject('hindi_only_audio');if(typeof candidate.mediaFamily==='string')rejectedAudioFamilies.add(candidate.mediaFamily);} }));
@@ -165,10 +266,14 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           const match = sub && scoreSubtitle(sub, candidate, video, target, settings.subtitleMatchMode !== 'strict');
           return match ? { ...sub, _match: match } : null;
         }).filter(Boolean).sort((a, b) => b._match.score - a._match.score);
+        const tmdbDuration = target.runtimeMinutes ? target.runtimeMinutes * 60 : undefined;
         if (declared.length) {
           await loadSubtitles(http, { ...candidate, subtitles: declared }, target, allowHttp,
-            { keepScore: true, onTrack: acceptTrack, videoDuration: video.durationSource === 'tmdb' ? undefined : video.duration });
-          if (['tr','en'].every(language=>pair.subtitles.some(s=>s.language===language))) return;
+            { keepScore: true, keepMeta: true, onTrack: acceptTrack, tmdbDuration, videoDuration: video.durationSource === 'tmdb' ? undefined : video.duration });
+          if (['tr','en'].every(language=>pair.subtitles.some(s=>s.language===language))) {
+            await syncPairSubtitles(pair);
+            return;
+          }
         }
         const needed=['tr','en'].filter(language=>!pair.subtitles.some(s=>s.language===language));
         const scheduled = new Set(), deferred=[],counts={tr:0,en:0},generalCount={tr:0,en:0},releaseReserved={tr:false,en:false},limits={tr:12,en:8},serviceCounts=new Map();let totalCount=0;
@@ -194,7 +299,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           });
           if(entries.length){
             await loadSubtitles(http,{...candidate,subtitles:entries},target,allowHttp,
-              {keepScore:true,onTrack:acceptTrack,videoDuration:video.durationSource==='tmdb'?undefined:video.duration});
+              {keepScore:true,keepMeta:true,onTrack:acceptTrack,tmdbDuration,videoDuration:video.durationSource==='tmdb'?undefined:video.duration});
             for(const sub of entries){
               if(!failedFast(safeUrl(sub.url,candidate.subtitleBase,allowHttp)))continue;
               const language=subtitleLanguage(sub.language||sub.lang||sub.lang_code);counts[language]--;if(sub._match.score<90)generalCount[language]--;
@@ -203,6 +308,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         };
         await discoverSubtitles(candidate,video,{onBatch:acceptBatch,languages:needed});
         if(!http.expired()&&deferred.length){for(const language of needed)releaseReserved[language]=true;await acceptBatch(deferred.splice(0),true);}
+        await syncPairSubtitles(pair);
         if(!http.expired()&&!pair.subtitles.length)reject(totalCount?'subtitle_unavailable':'subtitle_no_match');
       };
       const run = async () => {
@@ -268,16 +374,23 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if (!altTitlesJob) altTitlesJob = resolveAlternativeTitles(client, target, tmdbApiKey);
             return altTitlesJob;
           };
+          let seasonEpJob = null;
+          const loadSeasonEp = client => {
+            if (!seasonEpJob) seasonEpJob = resolveSeasonEpisode(client, target, tmdbApiKey);
+            return seasonEpJob;
+          };
           const sourceJobs = filesLane ? [...(adapters.loadCatalog ? catalogs.map(url => ({ name: 'JSON', run: () => adapters.loadCatalog(http, url, target, allowHttp) })) : []),
             ...(adapters.loadAddon ? addons.map(url => ({ name: 'Stremio', run: () => adapters.loadAddon(http, url, target, allowHttp) })) : [])] : [];
           if (settings.autoDiscover !== false && hosted === null) {
             if (filesLane && adapters.scanDirectory && settings.directoryEnabled === true) sourceJobs.push({ name: 'DahmerMovies', run: () => adapters.scanDirectory(http, target, settings) });
-            if (filesLane && adapters.scanArchive && settings.archiveEnabled !== false) sourceJobs.push({ name: 'Internet Archive', run: () => adapters.scanArchive(http, target, { onCandidates: acceptArchive,
-              loadTitles:()=>loadTranslated(http) }) });
+            if (filesLane && adapters.scanArchive && settings.archiveEnabled !== false) sourceJobs.push({ name: 'Internet Archive', run: () => {
+              const sourceHttp = http.scope(11000);
+              return adapters.scanArchive(sourceHttp, target, { onCandidates: acceptArchive, loadTitles: () => loadTranslated(sourceHttp) });
+            } });
             if (adapters.scanGoojara && ((lane === 'goojara' && settings.goojaraEnabled !== false) || (lane === 'all' && settings.goojaraEnabled === true)))
               sourceJobs.push({name:'Goojara',run:()=>{
                 const sourceHttp=http.scope(12000);
-                return adapters.scanGoojara(sourceHttp,target,{loadSeason:()=>resolveSeasonEpisode(sourceHttp,target,tmdbApiKey)});
+                return adapters.scanGoojara(sourceHttp,target,{loadSeason:()=>loadSeasonEp(sourceHttp)});
               }});
             const pushHdHub = () => {
               if (filesLane && adapters.scanHdHub && settings.hdhubEnabled !== false && !sourceFactories.some(s => s.name === '4KHDHub / HubCloud')) sourceJobs.push({ name: '4KHDHub / HubCloud', run: async () => {
@@ -304,7 +417,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if(filesLane&&adapters.scanMoviesDrive&&settings.moviesdriveEnabled!==false&&(target.type==='movie'||target.type==='tv'&&target.imdbId))
               sourceJobs.push({name:'MoviesDrive / Pixeldrain',run:()=>{
                 const sourceHttp=http.scope(10000);
-                return adapters.scanMoviesDrive(sourceHttp,target,{onCandidates:acceptCandidates,loadSeason:()=>resolveSeasonEpisode(sourceHttp,target,tmdbApiKey),loadTitles:()=>loadAltTitles(sourceHttp)});
+                return adapters.scanMoviesDrive(sourceHttp,target,{onCandidates:acceptCandidates,loadSeason:()=>loadSeasonEp(sourceHttp),loadTitles:()=>loadAltTitles(sourceHttp)});
               }});
             // Turkish-dubbed cartoon episodes (Drive MP4, and the site's own HLS
             // stream unless HLS or cizgimaxOnlineEnabled is off). Animated,
@@ -358,17 +471,22 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if (['all','fastOnline'].includes(lane) && adapters.scanDiziBal && settings.includeHls !== false && settings.dizibalEnabled !== false)
               sourceJobs.push({name:'DiziBal',run:()=>{
                 const sourceHttp=http.scope(7000);
-                return adapters.scanDiziBal(sourceHttp,target,{loadTitles:()=>resolveTranslatedTitles(sourceHttp,target,effectiveTmdbKey(settings,tmdbKey))});
+                return adapters.scanDiziBal(sourceHttp,target,{loadTitles:()=>loadTranslated(sourceHttp)});
               }});
             if (['all','online','fastOnline'].includes(lane) && adapters.scanPurstream && settings.includeHls !== false && settings.purstreamEnabled !== false)
               sourceJobs.push({name:'Purstream',run:()=>{
                 const sourceHttp=http.scope(5500);
-                return adapters.scanPurstream(sourceHttp,target,{loadTitles:()=>resolveTranslatedTitles(sourceHttp,target,effectiveTmdbKey(settings,tmdbKey),['fr','en','tr'])});
+                return adapters.scanPurstream(sourceHttp,target,{loadTitles:()=>loadTranslated(sourceHttp,['fr','en','tr'])});
               }});
             if(['all','online','fastOnline'].includes(lane)&&adapters.scanFilmEkseni&&settings.includeHls!==false&&settings.filmekseniEnabled!==false&&target.type==='movie')
               sourceJobs.push({name:'FilmEkseni',run:()=>adapters.scanFilmEkseni(http.scope(5000),target)});
             if(['all','online','fastOnline'].includes(lane)&&adapters.scanKultFilmler&&settings.includeHls!==false&&settings.kultfilmlerEnabled!==false&&target.type==='movie')
               sourceJobs.push({name:'KultFilmler',run:()=>adapters.scanKultFilmler(http.scope(6000),target)});
+            if(['all','online','fastOnline'].includes(lane)&&adapters.scanHdFilmIzle&&settings.includeHls!==false&&settings.hdfilmizleEnabled!==false&&target.type==='movie')
+              sourceJobs.push({name:'HDFilmIzle',run:()=>{
+                const sourceHttp=http.scope(6000);
+                return adapters.scanHdFilmIzle(sourceHttp,target,{loadTitles:()=>loadTranslated(sourceHttp)});
+              }});
             if(['all','online','fastOnline'].includes(lane)&&adapters.scanDiziBox&&settings.includeHls!==false&&settings.diziboxEnabled!==false&&target.type==='tv'&&!target.isAnime)
               sourceJobs.push({name:'DiziBox',run:()=>adapters.scanDiziBox(http.scope(7000),target)});
             if (filesLane && adapters.scanWaploaded && settings.waploadedEnabled !== false && !target.isAnime) sourceJobs.push({ name: 'Waploaded', run: () => adapters.scanWaploaded(http, target) });
@@ -377,7 +495,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           }
           for (const source of sourceFactories) sourceJobs.push({ name: source.name, run: () => source.run(http, target) });
           const quota = 10;
-          await mapLimit(sourceJobs, 4, async job => {
+          await mapLimit(sourceJobs, 5, async job => {
             const sourceStarted = Date.now();
             let candidates;
             try { candidates = await job.run(); } catch { candidates = []; }
@@ -457,12 +575,14 @@ function onSettings() {
     { type: 'toggle', key: 'purstreamEnabled', label: 'Purstream ek online film ve dizi seçenekleri', defaultValue: true },
     {type:'toggle',key:'filmekseniEnabled',label:'FilmEkseni Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Özgün başlık/yıl ve IMDb birlikte doğrulanır. Sesler gerçek HLS listesinden, eşlenmiş TR/EN altyazılar oynatıcıdan okunur. Dosya indirmesi sunmaz.'},
     {type:'toggle',key:'kultfilmlerEnabled',label:'KultFilmler Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Özgün başlık/yıl eşleşir ve oynatıcının bildirdiği IMDb kimliği doğrulanır. Dublaj sitenin beyanıdır (tek ses izi). Eşlenmiş TR altyazı oynatıcıdan okunur. Dosya indirmesi sunmaz.'},
+    {type:'toggle',key:'hdfilmizleEnabled',label:'HDFilmIzle Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Başlık/yıl eşleşir ve VidMoly oynatıcı başlığındaki IMDb kimliği ile yıl doğrulanır. Dublaj ve altyazı etiketi sitenin beyanıdır; dosya indirmesi sunmaz.'},
     {type:'toggle',key:'diziboxEnabled',label:'DiziBox Türkçe altyazılı online dizi',defaultValue:true,description:'Dizi adı, sezon/bölüm başlığı ve dizi sayfasındaki ilk yayın yılı birlikte doğrulanır. Türkçe altyazı sitenin etiketidir; akışta ayrı altyazı izi yoktur, görüntüye işlenmiş olabilir (doğrulanmadı). Dosya indirmesi sunmaz.'},
     { type: 'toggle', key: 'moviesdriveEnabled', label: 'MoviesDrive ek film ve bölüm indirmeleri', defaultValue: true, description: 'Film/anime filmi ve bölüm dosyaları aranır. Sonraki sezonların yılı ve bölüm süresi aynı TMDB kaydından doğrulanır; ad, IMDb, bölüm ve gerçek medya denetlenir. Uzantısız MKV dosyaları Nuvio’da .mp4 adıyla kaydedilebilir; dahili MPV gerçek formatı içerikten okur. Harici oynatıcıda .mkv olarak yeniden adlandırmak gerekebilir.' },
     { type: 'toggle', key: 'cizgimaxEnabled', label: 'CizgiMax Türkçe dublajlı çizgi dizi bölümleri', defaultValue: true, description: 'Bağımsız tarama: yalnız animasyon diziler (anime hariç); sitenin Drive sunucusundaki MP4 bölümler ve aşağıdaki ayar açıksa sitenin online akışı. Site yanıt vermezse ana sağlayıcıdaki sonuçlar etkilenmez. Ad, ilk yayın yılı ve sezon/bölüm denetlenir; sitenin sezon bölüm sayısı TMDB ile birebir aynı olmalıdır (parça numaralı diziler eklenmez). MP4 dosyalarında çözünürlük ve süre dosyadan okunur; dublaj sitenin beyanıdır. Kapsam kısmidir.' },
     { type: 'toggle', key: 'cizgimaxOnlineEnabled', label: 'CizgiMax online Türkçe dublaj (HLS)', defaultValue: true, description: 'Sitenin kendi oynatıcısındaki HLS akışı; yalnız izleme içindir, Nuvio üzerinden indirilemez. Ana liste ve bütün parçalar sitenin kendi alanlarında olmalı, bitmiş bölüm listesinin süresi TMDB bölüm süresine uymalıdır; TMDB süresi yoksa eklenmez. Çözünürlük oynatma listesinin beyanıdır. Site akışı bir bölüm ilk kez istendiğinde hazırlayabilir; satır gelmezse kaynak listesinin başındaki yenile düğmesine basın (Nuvio sonuç bulan aramayı bir süre saklar; ekranı kapatıp açmak yeniden taramayabilir). Sitenin ek bir alt alanına istek yapar; o alan yanıt vermezse bu taramanın bütün sonuçları gelmeyebilir. Kapatılırsa bu istekler hiç yapılmaz.' },
     { type: 'info', label: 'Ses kodları: EN İngilizce, TR Türkçe, JA Japonca, HI Hintçe. EN/ES görüntüde, görüntüye işlenmiş altyazıdır; ses dili değildir.' },
     { type: 'toggle', key: 'autoSubtitles', label: 'TR ve EN altyazıları otomatik ara', defaultValue: true },
+    { type: 'toggle', key: 'autoSyncSubtitles', label: 'Kayık Türkçe altyazıyı otomatik senkronize et (MPV)', defaultValue: true, description: 'Kaynakta eşlenmiş veya gömülü referans altyazı varsa Türkçe altyazıların zamanlamasını ölçer (±10 dk ve FPS farkı dahil). Zaten senkron olanı en üste çıkarır; hepsi kayıksa MPV için yeniden zamanlanmış ek bir SENKRON satırı üretir. Orijinal HTTP altyazılar indirme ve manuel ayar için korunur.' },
     { type: 'toggle', key: 'seicodeEnabled', label: 'SeiCode ek anime dosyaları', defaultValue: true, description: 'Kısmi katalog (çoğunlukla son sezonlar): tam TMDB/ad/yıl ve açık sezon/bölüm bağı gerekir. Yalnız oynatıcının aynı sezon/bölüm olarak bildirdiği gerçek MP4 dosyası sunulur; eksik bölümde başka bölüm seçilmez.' },
     { type: 'toggle', key: 'animomOptInEnabled', label: 'AniMOM anime dosyaları (deneysel · varsayılan kapalı)', defaultValue: false, description: 'Bazı ağlarda sunucu bağlantıya hiç yanıt vermiyor; iPhone’da 60 sn sınırıyla Ek Anime sonuçlarının tamamı düşebildiği için varsayılan kapalıdır. Yalnız erişilebilir ağlarda açın.' },
     { type: 'toggle', key: 'anizoneOptInEnabled', label: 'Anizone çok sesli online anime (deneysel · varsayılan kapalı)', defaultValue: false, description: 'Sunucu bazı aramaları yanıtsız bekletiyor; iPhone’da 60 sn sınırıyla Ek Anime sonuçlarının tamamı düşebildiği için varsayılan kapalıdır. Yalnız dizilerin ilk sezonu; HLS, dosya indirmesi sunmaz.' },
@@ -471,14 +591,14 @@ function onSettings() {
     { type: 'select', key: 'subtitleMatchMode', label: 'Altyazı eşleştirme', defaultValue: 'balanced', options: [
       { value: 'balanced', label: 'Önce güçlü eşleşme; aynı filmden alternatif de sun' },
       { value: 'strict', label: 'Yalnız güçlü eşleşme veya yakın süre' }],
-      description: 'Yanlış film/yıl ve farklı kurgu reddedilir. Film düzeyi alternatiflerin senkronu belirsizdir; otomatik zaman düzeltmesi yapılmaz.' },
+      description: 'Yanlış film/yıl ve farklı kurgu reddedilir. Referans altyazı yoksa film düzeyi alternatiflerin senkronu belirsiz kalır.' },
     { type: 'select', key: 'minimumQuality', label: 'En düşük doğrulanmış çözünürlük', defaultValue: '0', options: [
       { value: '0', label: 'Tümü (önerilen)' }, { value: '480', label: '480p' }, { value: '720', label: '720p' }, { value: '1080', label: '1080p' }] },
     { type: 'select', key: 'maxResults', label: 'Gösterilecek en fazla kaynak', defaultValue: '20', description: 'Üst sınırdır; olmayan alternatif üretilmez. Önceki kayıtlı 6/10 tercihini 20’ye değiştirebilirsiniz.', options: [
       { value: '6', label: '6 alternatif' }, { value: '10', label: '10 alternatif' }, { value: '20', label: '20 alternatif' }] },
     { type: 'text', key: 'catalogUrls', label: 'Ek JSON katalog adresleri', placeholder: 'İsteğe bağlı; boşlukla ayırın' },
     { type: 'text', key: 'addonUrls', label: 'Ek Stremio manifest adresleri', placeholder: 'İsteğe bağlı; boşlukla ayırın' },
-    { type: 'text', key: 'subtitleUrls', label: 'Ek/alternatif TR/EN altyazı addon adresleri', description: 'Boşsa AltyazıDB, TR/EN OpenSubtitles v3+ ve resmî v3 kullanılır. Dil başına en fazla dört geçerli alternatif sunulur.' },
+    { type: 'text', key: 'subtitleUrls', label: 'Ek/alternatif TR/EN altyazı addon adresleri', description: 'Boşsa AltyazıDB, SubSense (YTS-Subs), Addic7ed (diziler), TR/EN OpenSubtitles v3+ ve resmî v3 kullanılır. Dil başına en fazla dört geçerli alternatif sunulur.' },
     { type: 'text', key: 'tmdbApiKey', label: 'TMDB v3 anahtarı (isteğe bağlı)', description: 'Boşsa Nuvio tarafından sağlanan anahtar kullanılır.' },
     { type: 'toggle', key: 'downloadFirst', label: 'İndirilebilir kaynakları önce göster', defaultValue: true, description: 'Dosyalar önce, online HLS sonra listelenir. Boyut/kalite sırası ve gruplama her bölümün içinde uygulanır; yüksek boyutlu dosyalar da korunur.' },
     { type: 'toggle', key: 'includeHls', label: 'HLS çevrimiçi izleme alternatiflerini göster', defaultValue: true, description: 'HLS yalnız oynatma içindir; Nuvio üzerinden dosya olarak indirilemez.' },
@@ -489,8 +609,8 @@ function onSettings() {
 
 function createEntry(lane, adapters = {}) {
   const titles = { main: 'Film/dizi · online ve dosyalar', files: 'Dosyalar', online: 'Hızlı kaynaklar', anime: 'Anime', extraAnime:'Ek Anime',fastOnline:'Hızlı İzle',goojara:'Goojara',hdrezka:'HDRezka',cizgimax:'CizgiMax' };
-  const only = { files: ['hdhubEnabled','directoryEnabled','archiveEnabled','waploadedEnabled','rarefilmmEnabled','fzmoviesEnabled','jetfilmizleEnabled','fztvseriesEnabled','moviesdriveEnabled','catalogUrls','addonUrls'], hdrezka:['hdrezkaEnabled'], cizgimax:['cizgimaxEnabled','cizgimaxOnlineEnabled'], online: ['playImdbEnabled','vixsrcEnabled','diziyouOptInEnabled','dizibakEnabled','filmmoduEnabled','hdfilmdelisiEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','diziboxEnabled','hlsView'], anime: ['animecixEnabled','sonanimeEnabled'],extraAnime:['seicodeEnabled','animomOptInEnabled','anizoneOptInEnabled'],fastOnline:['hdfilmdelisiEnabled','dizibalEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','diziboxEnabled','hlsView'],goojara:['goojaraEnabled'] };
-  only.main = [...only.files, ...only.online.filter(key=>!['hdfilmdelisiEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','diziboxEnabled'].includes(key))];
+  const only = { files: ['hdhubEnabled','directoryEnabled','archiveEnabled','waploadedEnabled','rarefilmmEnabled','fzmoviesEnabled','jetfilmizleEnabled','fztvseriesEnabled','moviesdriveEnabled','catalogUrls','addonUrls'], hdrezka:['hdrezkaEnabled'], cizgimax:['cizgimaxEnabled','cizgimaxOnlineEnabled'], online: ['playImdbEnabled','vixsrcEnabled','diziyouOptInEnabled','dizibakEnabled','filmmoduEnabled','hdfilmdelisiEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','hdfilmizleEnabled','diziboxEnabled','hlsView'], anime: ['animecixEnabled','sonanimeEnabled'],extraAnime:['seicodeEnabled','animomOptInEnabled','anizoneOptInEnabled'],fastOnline:['hdfilmdelisiEnabled','dizibalEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','hdfilmizleEnabled','diziboxEnabled','hlsView'],goojara:['goojaraEnabled'] };
+  only.main = [...only.files, ...only.online.filter(key=>!['hdfilmdelisiEnabled','purstreamEnabled','filmekseniEnabled','kultfilmlerEnabled','hdfilmizleEnabled','diziboxEnabled'].includes(key))];
   const sourceFields = Object.values(only).flat();
   return {
     async getStreams(...args) {
@@ -499,7 +619,7 @@ function createEntry(lane, adapters = {}) {
       const budgetMs = { online: 16000, anime: 20000, all: 28000 }[lane];
       return createProvider({ settings, tmdbKey, lane, budgetMs, adapters }).getStreams(...args);
     },
-    onSettings: () => [{ type: 'info', label: lane === 'main' ? 'Film/dizi araması online HLS ile gerçek MP4/MKV dosyalarını aynı listede sunar. Dosya araması boşsa online alternatifler korunur. Goojara, HDRezka, CizgiMax ve Anime ayrı taramalardır.' : lane==='fastOnline'?'Hızlı İzle, HDFilmDelisi, DiziBal, Purstream, FilmEkseni, KultFilmler ve DiziBox online kaynaklarını bağımsız arar. Ana dosya aramasının bitmesini beklemez. HLS kaynakları izleme içindir; dosya indirmesi sunmaz.':lane==='goojara'?'Goojara dönen CDN düğümleri yüzünden ana listeden ayrı taranır. Bir düğüm yanıt vermezse yalnız bu tarama zaman aşımına uğrar; ana Nuvio TR HD sonuçları korunur.':lane==='cizgimax'?'CizgiMax yalnız animasyon dizilerde (anime hariç) Türkçe dublajlı bölüm dosyalarını ve sitenin online akışını arar. Online akış (HLS) yalnız izleme içindir, indirilemez. Sitenin sunucusu çöktüğünde istek yanıtsız bekleyebildiği için ana listeden ayrı taranır. Site yanıt vermezse bu taramanın sonuçları gelmeyebilir; ana Nuvio TR HD sonuçları korunur.':lane==='hdrezka'?'HDRezka her dosyayı sabit bir CDN düğümüne yönlendirir; bazı düğümler bağlantıya yanıt vermez. Bu yüzden ana listeden ayrı taranır. Bir düğüm yanıt vermezse bu taramanın sonuçları gelmeyebilir; ana Nuvio TR HD sonuçları korunur.':lane==='extraAnime'?'Kısmi kapsama sahip ek anime dosyaları bağımsız taranır. Her bölümde sonuç garantisi yoktur; boş sonuç diğer sağlayıcıların sonuçlarını silmez. Aynı anda tek dosya kontrol edilir.':`Bu ayarlar yalnız ${titles[lane]} taramasına aittir. En fazla kaynak sınırı bu tarama içindir.` },
+    onSettings: () => [{ type: 'info', label: lane === 'main' ? 'Film/dizi araması online HLS ile gerçek MP4/MKV dosyalarını aynı listede sunar. Dosya araması boşsa online alternatifler korunur. Goojara, HDRezka, CizgiMax ve Anime ayrı taramalardır.' : lane==='fastOnline'?'Hızlı İzle, HDFilmDelisi, DiziBal, Purstream, FilmEkseni, KultFilmler, HDFilmIzle ve DiziBox online kaynaklarını bağımsız arar. Ana dosya aramasının bitmesini beklemez. HLS kaynakları izleme içindir; dosya indirmesi sunmaz.':lane==='goojara'?'Goojara dönen CDN düğümleri yüzünden ana listeden ayrı taranır. Bir düğüm yanıt vermezse yalnız bu tarama zaman aşımına uğrar; ana Nuvio TR HD sonuçları korunur.':lane==='cizgimax'?'CizgiMax yalnız animasyon dizilerde (anime hariç) Türkçe dublajlı bölüm dosyalarını ve sitenin online akışını arar. Online akış (HLS) yalnız izleme içindir, indirilemez. Sitenin sunucusu çöktüğünde istek yanıtsız bekleyebildiği için ana listeden ayrı taranır. Site yanıt vermezse bu taramanın sonuçları gelmeyebilir; ana Nuvio TR HD sonuçları korunur.':lane==='hdrezka'?'HDRezka her dosyayı sabit bir CDN düğümüne yönlendirir; bazı düğümler bağlantıya yanıt vermez. Bu yüzden ana listeden ayrı taranır. Bir düğüm yanıt vermezse bu taramanın sonuçları gelmeyebilir; ana Nuvio TR HD sonuçları korunur.':lane==='extraAnime'?'Kısmi kapsama sahip ek anime dosyaları bağımsız taranır. Her bölümde sonuç garantisi yoktur; boş sonuç diğer sağlayıcıların sonuçlarını silmez. Aynı anda tek dosya kontrol edilir.':`Bu ayarlar yalnız ${titles[lane]} taramasına aittir. En fazla kaynak sınırı bu tarama içindir.` },
       ...onSettings().filter(field => (!sourceFields.includes(field.key) || only[lane].includes(field.key)) && (!ISOLATED_LANES.includes(lane)||!['includeHls','useDownloadBridge','allowHttp','detailedHlsMetadata'].includes(field.key)))
         .map(field=>ISOLATED_LANES.includes(lane)&&field.type==='info'&&field.label.startsWith('Tanı ·')?{...field,label:field.label.split(' · ').slice(0,3).join(' · ')+' · Bağımsız '+titles[lane]}:field)]
   };

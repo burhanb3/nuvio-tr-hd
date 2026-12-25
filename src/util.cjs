@@ -6,13 +6,23 @@ function positiveInt(value) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+const NORMALIZE_CACHE = new Map();
 function normalizeTitle(value) {
   if (typeof value !== 'string') return '';
-  return value.normalize('NFKC').toLocaleLowerCase('tr-TR')
+  if (value.length <= 200) {
+    const cached = NORMALIZE_CACHE.get(value);
+    if (cached !== undefined) return cached;
+  }
+  const out = value.normalize('NFKC').toLocaleLowerCase('tr-TR')
     .replace(/ı/g, 'i').replace(/İ/g, 'i').normalize('NFD')
     // Keep Cyrillic..Greek Extended and kana/CJK, but not U+2000-U+303F
     // (typographic quotes and dashes: "Grey\u2019s" must equal "Grey's").
     .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0400-\u1fff\u3005-\u3007\u3040-\u9fff]+/g, ' ').trim();
+  if (value.length <= 200) {
+    if (NORMALIZE_CACHE.size >= 512) NORMALIZE_CACHE.clear();
+    NORMALIZE_CACHE.set(value, out);
+  }
+  return out;
 }
 
 // Nuvio's URL polyfill does not normalize .href or implement writable setters.

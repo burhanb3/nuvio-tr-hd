@@ -149,7 +149,12 @@ async function scanMoviesDrive(http,target,options={}){
   const queries=[target.originalTitle,...(target.searchTitles||[])];if(/^the\s+/i.test(target.originalTitle))queries.splice(1,0,target.originalTitle.replace(/^the\s+/i,''));
   for(const query of [...new Set(queries)].slice(0,2)){
    if(http.expired())break;
-   const result=await searchCatalogue(http,origin,query);if(!result)continue;
+   const result=await searchCatalogue(http,origin,query);
+   if(!result){
+     const probeUrl=origin+'/search.php?q='+encodeURIComponent(query)+'&page=1';
+     if(http.failureFor?.(probeUrl)?.reason==='timeout_or_network'||http.unavailable?.(probeUrl))break;
+     continue;
+   }
    const search=result.data;origin=result.origin;
    if(target.type==='movie'&&options.loadTitles&&!searchPages(search,target).length&&Array.isArray(search?.hits)&&search.hits.slice(0,30).some(h=>h?.document&&(!h.document.imdb_id||h.document.imdb_id===target.imdbId)&&titleLookupHint(h.document.post_title,target,!!target.imdbId&&h.document.imdb_id===target.imdbId)))await loadTarget();
    for(const row of searchPages(search,target)){

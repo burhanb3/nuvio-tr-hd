@@ -2,6 +2,41 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.8 — 25 Aralık 2026: otomatik altyazı senkronizasyonu, yeni altyazı kaynakları, performans ve HDFilmIzle
+
+Kullanıcı altyazı senkronizasyonunun farklı film ve dizilerde (özellikle Nuvio'nun ±60 sn manuel gecikme sınırını aşan Paris, Texas gibi örneklerde) geliştirilmesini, mevcut HTTP altyazılar ve manuel ayarın korunmasını, mümkünse altyazı/video kaynaklarının artırılmasını ve genel performans iyileştirmesi istedi. Ölçümler bu bilgisayarda canlı Node, QuickJS WASM (`npm run check`) ve yerel `.cache/mpv182/mpv.exe` ile yapıldı.
+
+- **Paris, Texas (1984) ve kayık altyazı teşhisi:**
+  - YIFY (8698 sn), HDRezka (8756 sn) ve 4K Criterion/StudioCanal (8806 sn) sürümleri arasında 58–108 sn fark var; Nuvio iOS `MPVPlayerBridge.swift` manuel `sub-delay` aralığı ±60 sn ile sınırlı.
+  - Eski kodda 25 fps / 23.976 fps farkı (~370 sn kayma) ve bölünmüş CD1/CD2 altyazılar ayıklanmıyordu; HLS akışlarında `durationSource === 'tmdb'` olduğu için yarım dosya filtresi çalışmıyordu; kesik dosya adı (`Paris,.Texas.1984.1080p....mp4`) tüm 1080p BluRay altyazılara yanlışlıkla 95 "Tam sürüm" puanı veriyordu.
+- **Altyazı senkronizasyon motoru (`src/subtitle-sync.cjs`, `src/core.cjs`, `src/subtitles.cjs`, `src/media/containers.cjs`, `src/media/probe.cjs`, `src/media/hls.cjs`, `src/providers/vixsrc.cjs`):**
+  - Saf JS (QuickJS uyumlu): SRT/VTT ayrıştırıcı, baş/son reklam-çevirmen satırı temizliği, bölünmüş CD1/CD2/Part1 tespiti (`isSplitSubtitle`; film adında `Part` geçiyorsa ör. Dune Part 2 korunur), FPS okuma (`parseSubtitleFps`).
+  - MP4 (`mdhd` + `stts`) ve MKV (`DefaultDuration`) ek ağ isteği açmadan gerçek video FPS'ini okur; `scoreSubtitle` FPS uyumu (+4) / 25↔23.976 uyumsuzluğu (-22) uygular ve kesik dosya adında yanlış 95 puanını engeller.
+  - Referans zaman çizelgesi: kaynakla eşlenmiş EN altyazı (HDRezka, VixSrc tek-VTT EN yedeği, Purstream, vb.), ≥95 puanlı EN altyazı veya HLS tek-VTT altyazı izi (`hlsSubtitleUrls`, FORCED hariç).
+  - İki işaretçili + Poisson yoğunluk düzeltmeli (`inlierLift >= 0.26`, `tightLift >= 0.19`) afin (±600 sn kayma + 23.976/24/25/29.97 FPS) + parçalı kesit hizalama + Q0–Q3 çeyrek sürüklenme denetimi. İlgisiz yapımlar (ör. Breaking Bad S1E1 ↔ Stranger Things S1E1) yanlış pozitif üretmeden reddedilir.
+  - Zaten senkron olan HTTP Türkçe altyazı 98 puanla en üste çıkarılır (`Senkron doğrulandı`, gereksiz sentetik iz üretilmez). Tüm HTTP Türkçe altyazılar kayıksa MPV için yeniden zamanlanmış tek bir `memory://<utf8-srt>` (`Türkçe · SENKRON`, 180 KB tavanlı) izi 99 puanla en üste eklenir; 4 orijinal HTTP Türkçe altyazı indirme ve manuel ayar için altına korunur (`selectSubtitles` sentetik izi 4 HTTP kotasından düşmez).
+  - MPV `memory://` protokolü yerel `mpv.exe` ile 169 KB Türkçe UTF-8 SRT gövdesiyle doğrulandı; Nuvio kaynak kodu (`PluginRuntime.kt`, `MPVPlayerBridge.swift`, `DownloadSubtitles.kt`, `PlayerStartupSubtitles.kt`) incelendi (indirme yalnızca `http/https` alır, `memory://` indirmeyi bozmaz).
+  - `autoSyncSubtitles` ayarı (varsayılan açık) eklendi.
+  - Canlı Node sonuçları (`test-e2e-sync.cjs`): Paris, Texas VixSrc (`+16,2 sn` / `-28,0 sn + FPS`), Paris, Texas Purstream (`+22,5 sn + FPS`), The Godfather HDRezka (`-3,7 sn`) otomatik `memory://` SENKRON + 4 HTTP izi üretti; Paris, Texas HDRezka (`Tigole 23.976`), Inception, Breaking Bad S1E1 ve Stranger Things S1E1 mevcut senkron HTTP izini `Senkron doğrulandı` ile üste taşıdı.
+- **Yeni altyazı kaynakları (`src/subtitle-discovery.cjs`):**
+  - **SubSense** (`subsense.nepiraw.com`, yalnız TR): `SubtitleCat` (makine çeviri), `Xray` ve MicroDVD `.sub` ayıklanır; UTF-8 YTS-Subs vekil SRT'leri ve ek OpenSubtitles kayıtları gelir.
+  - **Gestdown / Addic7ed** (`api.gestdown.info`, yalnız dizi): `Number(show.tmdbId) === target.tmdbId` ile sıkı bağlanır; geçerli UTF-8 TR ve sürüm etiketli EN referans altyazılar sağlar (Windows-1254 olanlar mevcut sıkı UTF-8 denetiminde zaten elenir).
+- **Genel performans iyileştirmeleri:**
+  - `src/http.cjs`: yönlendirme adımında tek `new URL` ayrıştırması, boş başlık/gövdede hızlı `denialKey`.
+  - `src/util.cjs`: `normalizeTitle` için 512 girdilik önbellek.
+  - `src/subtitles.cjs`: `TextDecoder('utf-8', { fatal: true })` + hızlı hex fallback, ayrıştırılmış gövde önbelleği (`fetchSubtitlePayload`), tekilleştirilmiş sıralama, 3'lü gövde doğrulama grubu (arama geneli 4/1 havuzu korunur).
+  - `src/media/probe.cjs`: MP4 metadata okuması dosya sonuna ulaştıysa OpenSubtitles hash için ikinci tail Range isteği atlanır.
+  - `src/core.cjs`: `loadSeasonEp` ve `loadTranslated` önbelleğe alındı; `sourceJobs` paralelliği 4 → 5; `Internet Archive` 11 sn kapsama alındı (`archive.cjs` `loadDoc` paralelliği 2 → 3, zaman aşımı 6500 → 4500 ms).
+  - `dizibal.cjs`, `dizibox.cjs`, `kultfilmler.cjs`, `purstream.cjs`, `fztvseries.cjs`, `fzmovies.cjs`, `moviesdrive.cjs`: `timeout_or_network` veya devre kesici durumunda alternatif sorgu/slug yeniden denemeleri erken kesilir.
+  - Canlı A/B ölçümü (`profile-perf-live.cjs`): `stranger-things-s1e1 [main]` 12,0 sn → 4,5 sn (-%62,5), `stranger-things-s1e1 [fastOnline]` 5,3 sn → 3,5 sn (-%33,6), `inception/matrix [fastOnline]` 4,5 sn → 3,5 sn (-%22), `matrix [main]` Archive 9,3 sn → 1,96 sn (-%79).
+- **Yeni online film sağlayıcısı: HDFilmIzle (`src/providers/hdfilmizle.cjs`):**
+  - `hdfilmizle.biz` açık JSON arama (`/ara?q=`), izleme sayfası (`window.__*` dublaj/altyazı kaynak listesi) ve `/go` → `vidmoly.biz` HLS (`master.m3u8`).
+  - Çift kimlik denetimi: aramada ad + tam yıl, VidMoly `<title>` içinde tam IMDb kimliği (`tt... === target.imdbId`) ve varsa yıl. Yanlış kurgu/IMDb (ör. `Kill Bill: The Whole Bloody Affair` sayfasında `tt0266697` Kill Bill Vol 1) otomatik reddedilir.
+  - `fastOnline`, `online` ve `all` taramalarına eklendi (`hdfilmizleEnabled`, varsayılan açık). Dublaj `claimedAudioLanguages:['tr']`, altyazılı sekme `burnedSubtitleLanguage:'tr'`, `burnedSubtitleBasis:'site-label'`.
+  - Canlı Node (6 film): Inception (4 akış, 480p–720p, TR dublaj + altyazı, 2,9 sn), Interstellar (4 akış, 480p–900p, 2,0 sn), Casino (2 akış, 480p–1080p, sunucu 0 atlanıp 1'den VidMoly, 2,1 sn), Spider-Man: Across the Spider-Verse (4 akış, 480p–1080p, 1,6 sn), Kill Bill: The Whole Bloody Affair (IMDb çelişkisinden 0, 0,6 sn).
+- **Testler:** 419/419 (`npm run check`, 16 yeni birim + QuickJS WASM testi dahil: `tests/subtitle-sync.test.cjs`, `tests/hdfilmizle.test.cjs`, `tests/quickjs.test.mjs`). ABI değişmedi.
+- **Yapılmayanlar:** Fiziksel telefon (iOS/Android), cihazda `memory://` altyazı oynatımı, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.7 — 28 Kasım 2026: dizi bölümü süre penceresi, iki gün sonra tam test turu, Nuvio ana dal kilidi
 
 Kullanıcı son testten iki gün sonra ayrıntılı test ve düzeltme istedi. Ölçümler bu bilgisayarda canlı Node, `test-coverage-live.mjs` ve `phone-sim.cjs` (iOS kuralı `IOS=1`, 60 sn) ile yapıldı. `phone-sim` elle kurulmuş TMDB sabitleri kullanır; kapsam aracı `validation/titles.json` sabitlerini kullanır.
@@ -15,12 +50,18 @@ Kullanıcı son testten iki gün sonra ayrıntılı test ve düzeltme istedi. Ö
   - `goojara.cjs`: `scanGoojara(http,target,{loadSeason})`. TV'de sezon isteği taramanın başında başlar, sonda beklenir. Bölüm süresi geçerliyse kimliğe `runtimeMinutes` ve `runtimeBasis:'episode'` konur; hata veya eksikte dizi geneli değer ve geniş pencere kalır.
   - `core.cjs`: Goojara işi aynı 12 sn kapsamla `resolveSeasonEpisode` verir.
   - `moviesdrive.cjs`: 2+ sezonda okunan bölüm süresine `runtimeBasis:'episode'` eklendi (davranış sıkı kalır).
-  - Testler: Goojara (bölüm süresi 33 → sıkı kabul, 26 → ret, sezon hatası → geniş, 40 dk dosya geniş pencerede de ret, filmde sezon çağrılmaz) ve FzTvSeries (dizi geneli 43 dk, 54 dk dosya kabul, bölüm tabanlıda ret, filmde ret).
+  - `archive.cjs` (zayıf bağlamalar) ve `waploaded.cjs`: adaya `strictShowRuntime:true`; probe bunlarda dizi geneli süreyle de sıkı pencereyi uygular (2.0.6 davranışı).
+  - `resolveSeasonEpisode` istenen bölümün kendi `runtime` değerini döndürüyor (okundu).
+  - Testler:
+    - Goojara: bölüm süresi 33 → sıkı kabul, 26 → ret, sezon hatası → geniş, 40 dk dosya geniş pencerede de ret, filmde sezon çağrılmaz.
+    - FzTvSeries probe: dizi geneli 43 dk, 54 dk dosya kabul; bölüm tabanlıda ret; filmde ret; `strictShowRuntime` ile ret, 45 dk kabul.
+    - Archive takma ad ve Waploaded adaylarında bayrak var; Waploaded'da 1 dk değerle 60 sn dosya kabul.
 - **Yalnız geniş pencereyle kabul edilenler:**
   - Kapsam aracı bir probe sarmalayıcısıyla çalıştırıldı. Sarmalayıcı, süresi 0,9–1,1 dışında kalıp yine kabul edilen dizi dosyalarını kaydetti.
   - 14 bölümde bu satırların hepsi HDRezka Stranger Things S5E2'dendi: 3473 sn, dizi geneli 48 dk, ×1,206.
   - DiziBak'ın ayrı online dosyası aynı süreyi verdi; ayrı kaynaktan aynı süre, dosyanın doğru bölüm olduğunu destekliyor.
-  - Archive ve Waploaded'dan böyle satır yok (karar ve tetikleyici KARARLAR 2.0.7).
+  - Archive ve Waploaded için bu sayım bir şey göstermez: Waploaded 14 bölümde 0 aday verdi, Archive yalnız pinli dosya verdi. Bu yüzden iki kaynak sıkı kaldı (KARARLAR 2.0.7).
+  - Kapsam aracının TMDB sabitlerinde yalnız Stranger Things S3/S5 için sezon yanıtı var; diğer bölümlerde sezon isteği 404 alır ve Goojara geniş pencereye düşer. Goojara'nın bölüm süresi yolu sim'in sezon sabitleriyle çalıştı (Breaking Bad 58, Game of Thrones 62 dk).
   - Not: `titles.json` içinde bazı `episode_run_time` değerleri dizi genelidir (Stranger Things 48), bazıları bölümün kendisidir (Breaking Bad 58).
 - **Film kapsamı (`.cache/coverage-207-movie*.json`):**
   - 23/23 filmde doğrulanmış indirilebilir dosya, Türkçe altyazılı küçük dosya ve Türkçe online var. 4 filmde 3840 genişlik var.
@@ -31,7 +72,8 @@ Kullanıcı son testten iki gün sonra ayrıntılı test ve düzeltme istedi. Ö
   - Stranger Things S5E2 7 dosya ve S1E2 7. S1E1 5 dosya (2.0.6 raporunda 7; FzTvSeries ve Goojara eksik). S3E1 5 (6; FzTvSeries eksik).
   - Fleabag S1E1 8, S1E2 7, S2E1 1 (HDRezka'nın 4 adayından 3'ü `video_unavailable`).
   - Severance 6 (7; FzTvSeries eksik, Türkçe yine yalnız 4KHDHub MKV gömülü izinde). Shameless 0 (1; tek kaynağı FzTvSeries).
-  - Game of Thrones 8, Breaking Bad 6 (2.0.6 raporunda 3; HDRezka 1 → 4), Death Note 4.
+  - Game of Thrones 8, Death Note 4.
+  - Breaking Bad 6 (2.0.6 raporunda 3; HDRezka 1 → 4). Bu artış sunucu değişkenliği: `titles.json` değeri 58 dk, yani bölümün kendisi, ve sarmalayıcı Breaking Bad'de yalnız-geniş satır kaydetmedi. Düzeltmenin kanıtı sim A/B'si ve Stranger Things S5E2'dir.
 - **iOS kurallı sim matrisi (31 senaryo, son kodla, sırayla):**
   - Ana liste: Inception 8, Matrix 5 (ilk koşu ağ kopukluğunda 0 ve `NATIVE-SETTLED` 67 sn; tekrar 19,8 sn), Breaking Bad 3, Stranger Things S1E1 10, Severance 5, Your Name 6, Game of Thrones 6, Death Note 0 (beklenen; anime ayrı listede).
   - Hızlı İzle: Inception 6, Breaking Bad 3, Stranger Things S5E1 3.
@@ -46,7 +88,7 @@ Kullanıcı son testten iki gün sonra ayrıntılı test ve düzeltme istedi. Ö
 - **Dış durumlar (kod değişmedi):** FzMovies/FzTvSeries CDN'i açılmadı. Goojara düğüm dönüşü bazen ölü düğüme düşüyor. PlayIMDb 403, CizgiMax akış API'si 502, tau-video 429. AltyazıDB 502 ve stremio.homes zaman aşımı görüldü, altyazılar diğer kaynaklardan geldi. Fury'de JetFilmizle bir kez 0 verdi, tekrarında 1.
 - **Nuvio upstream:**
   - `verify:upstream` ana dalda (`8f19c9d` → `6a4c781`) 6 izlenen dosyada fark buldu; sürüm hâlâ 1.0.1.
-  - Farklar okundu: Usenet kaynak grubu, profil önyüklemesi, iOS MPV `vulkan-disable-interop` kaldırıldı, Android ses eşlemeli altyazı ve gece modu. Ayrıntı UYUMLULUK 2.0.7.
+  - Farkların tamamı okundu: Usenet kaynak grubu, profil önyüklemesi, iOS MPV `vulkan-disable-interop` kaldırıldı. Android'de AutoSync için ses tabanlı yedek, gece modu ve Usenet başlangıç ölçümü eklendi. Ayrıntı UYUMLULUK 2.0.7.
   - Kilit yalnız bildirilen 6 dosya değişmişse güncelleyen betikle taşındı. Sonra drift 0 ve 17/17 ABI denetimi geçti.
 - **Testler:** 403/403 (`npm run check`). ABI değişmedi.
 - **Yapılmayanlar:** Fiziksel telefon, cihazda online oynatma, tam bölüm/film oynatımı ve indirme testi yapılmadı. Goojara ve HDRezka'nın yeni kabul edilen dizi dosyaları baştan sona izlenmedi.

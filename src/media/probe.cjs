@@ -89,6 +89,8 @@ async function probeOne(http, candidate, includeHls = false, hashEnabled = false
       const metadata = await bytes(offset, Math.min(sample.total - 1, offset + 262143),3000);
       if (supplemental && !metadata) optionalMetadataFailed = true;
       if (!sameFile(sample, metadata)) break;
+      // Reuse metadata read as tailSample for OpenSubtitles hash when it already reaches EOF.
+      if (offset + metadata.bytes.length === sample.total && metadata.bytes.length >= 65536) tailSample = metadata;
       const lead = walk ? mp4LeadingBoxes(metadata.bytes) : 0;
       const chunk = lead ? metadata.bytes.subarray(lead) : metadata.bytes;
       moovChunk = { bytes: chunk, base: offset + lead };
@@ -97,6 +99,7 @@ async function probeOne(http, candidate, includeHls = false, hashEnabled = false
       if (extra) {
         if (extra.dimensions) info.dimensions = extra.dimensions;
         if (extra.duration && !info.duration) info.duration = extra.duration;
+        if (extra.fps && !info.fps) info.fps = extra.fps;
         if (extra.audioLanguages?.length && !info.audioLanguages?.length) info.audioLanguages = extra.audioLanguages;
         break;
       }
@@ -114,6 +117,7 @@ async function probeOne(http, candidate, includeHls = false, hashEnabled = false
       if (extra?.invalidVideo) return null;
       if (extra?.dimensions && !info.dimensions) info.dimensions = extra.dimensions;
       if (extra?.duration && !info.duration) info.duration = extra.duration;
+      if (extra?.fps && !info.fps) info.fps = extra.fps;
       if (extra?.audioLanguages?.length && !info.audioLanguages?.length) info.audioLanguages = extra.audioLanguages;
     }
   }
@@ -142,8 +146,10 @@ async function probeOne(http, candidate, includeHls = false, hashEnabled = false
   // episode_run_time). A pilot or finale can differ from it by more than 10%
   // (a 58-min pilot against a 47-min show value was rejected in a live run with
   // a fixture value), so the strict window needs the episode's own runtime; a
-  // show-level value only gets the wide window.
-  const strict = candidate.durationTolerance === 0.1 && (candidate.identity?.type !== 'tv' || candidate.identity?.runtimeBasis === 'episode');
+  // show-level value only gets the wide window. A source whose strict window
+  // backs a weaker binding (Archive aliases, Waploaded) keeps it with a
+  // show-level value through strictShowRuntime.
+  const strict = candidate.durationTolerance === 0.1 && (candidate.identity?.type !== 'tv' || candidate.identity?.runtimeBasis === 'episode' || candidate.strictShowRuntime === true);
   const durationTolerance = strict ? { low: 0.9, high: 1.1 } : { low: 0.7, high: 1.35 };
   if (info.duration && expectedDuration > 0 && (info.duration < expectedDuration * durationTolerance.low || info.duration > expectedDuration * durationTolerance.high)) return null;
   let videoHash = null;

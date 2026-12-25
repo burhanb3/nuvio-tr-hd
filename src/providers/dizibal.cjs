@@ -37,12 +37,16 @@ async function scanDiziBal(http,target,options={}) {
   let names=canonicalNames(target),queries=(target.searchTitles||[target.originalTitle]).slice(0,2),row;
   const visited=new Set();
   for(let round=0;round<2&&!row&&!http.expired();round++) {
+    let anyResponse=false;
     for(const query of queries) {
       if(visited.has(query)||http.expired())continue;visited.add(query);
-      const data=await http.json(ORIGIN+'/ara/oneri?q='+encodeURIComponent(query));
+      const data=await http.json(ORIGIN+'/ara/oneri?q='+encodeURIComponent(query),{timeoutMs:3500});
+      if(!data)break;
+      anyResponse=true;
       row=(target.type==='movie'?data?.movies:data?.series)?.find(r=>matchRow(r,target,names));
       if(row)break;
     }
+    if(!anyResponse)break;
     if(!row&&round===0&&options.loadTitles) {
       queries=await options.loadTitles();names=[...new Set([...names,...queries.map(normalizeTitle)])];
     }

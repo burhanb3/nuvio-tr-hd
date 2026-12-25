@@ -83,7 +83,9 @@ async function scanKultFilmler(http,target){
   let cards=[];
   for(const query of queries){
     if(http.expired())break;
-    const search=await http.text(ORIGIN+'/?s='+encodeURIComponent(query),{maxChars:400000});
+    const url=ORIGIN+'/?s='+encodeURIComponent(query);
+    const search=await http.text(url,{maxChars:400000});
+    if(!search&&(http.failureFor?.(url)?.reason==='timeout_or_network'||http.unavailable?.(url)))break;
     if(search&&new URL(search.url).origin===ORIGIN&&(cards=searchCards(search.text,target)).length)break;
   }
   for(const card of cards){

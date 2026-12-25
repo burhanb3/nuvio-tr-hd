@@ -122,6 +122,38 @@ function mp4VideoBrand(bytes) {
   if (brands.some(x => /^(avif|avis|heic|heix|mif1|msf1)$/.test(x))) return false;
   return brands.some(x => /^(isom|iso[2-9]|mp4[12]|avc1|dash|M4V |MSNV)$/.test(x));
 }
+function mp4VideoFps(bytes) {
+  for (const moov of boxes(bytes).filter(x => x.type === 'moov')) {
+    for (const trak of boxes(bytes, moov.data, Math.min(moov.end, bytes.length)).filter(x => x.type === 'trak')) {
+      const mdia = boxes(bytes, trak.data, Math.min(trak.end, bytes.length)).find(x => x.type === 'mdia');
+      if (!mdia) continue;
+      const children = boxes(bytes, mdia.data, Math.min(mdia.end, bytes.length));
+      const hdlr = children.find(x => x.type === 'hdlr' && x.complete);
+      if (!hdlr || ascii(bytes, hdlr.data + 8, 4) !== 'vide') continue;
+      const mdhd = children.find(x => x.type === 'mdhd' && x.complete);
+      const minf = children.find(x => x.type === 'minf');
+      if (!mdhd || !minf) continue;
+      const ver = bytes[mdhd.data];
+      const scaleOff = mdhd.data + (ver === 1 ? 20 : ver === 0 ? 12 : 1000000);
+      if (scaleOff + 4 > mdhd.end) continue;
+      const timescale = u32(bytes, scaleOff);
+      if (!timescale) continue;
+      const stbl = boxes(bytes, minf.data, Math.min(minf.end, bytes.length)).find(x => x.type === 'stbl');
+      if (!stbl) continue;
+      const stts = boxes(bytes, stbl.data, Math.min(stbl.end, bytes.length)).find(x => x.type === 'stts');
+      if (!stts || stts.data + 16 > Math.min(stts.end, bytes.length)) continue;
+      const count = u32(bytes, stts.data + 4);
+      if (!count) continue;
+      const delta = u32(bytes, stts.data + 12);
+      if (delta > 0) {
+        const fps = timescale / delta;
+        if (fps >= 15 && fps <= 65) return Math.round(fps * 1000) / 1000;
+      }
+    }
+  }
+  return null;
+}
+
 function mp4Info(bytes) {
   if (!boxes(bytes).some(x => ['moov', 'mdat'].includes(x.type) && x.end > x.data)) return null;
   const movie = boxes(bytes).find(x => x.type === 'moov' && x.complete);
@@ -131,7 +163,8 @@ function mp4Info(bytes) {
   if (!mp4VideoBrand(bytes)) return null;
   const duration = mp4Duration(bytes);
   const audioLanguages = mp4AudioLanguages(bytes);
-  return { container: 'mp4', dimensions: mp4Dimensions(bytes), ...(duration ? { duration } : {}), ...(audioLanguages.length ? { audioLanguages } : {}) };
+  const fps = mp4VideoFps(bytes);
+  return { container: 'mp4', dimensions: mp4Dimensions(bytes), ...(duration ? { duration } : {}), ...(fps ? { fps } : {}), ...(audioLanguages.length ? { audioLanguages } : {}) };
 }
 
 function vint(bytes, offset, isId) {
@@ -197,7 +230,7 @@ function mkvInfo(bytes) {
       if (Number.isFinite(seconds) && seconds > 0 && seconds < 86400) duration = seconds;
     }
   }
-  let dimensions = null;
+  let dimensions = null, fps = null;
   const subtitleTracks = [];
   const audioLanguages = new Set();
   if (segment) {
@@ -217,6 +250,11 @@ function mkvInfo(bytes) {
           subtitleTracks.push({ language:code, codec });
       }
       if (ebmlNumber(bytes, children.find(x => x.id === 0x83)) !== 1) continue;
+      const defaultDur = ebmlNumber(bytes, children.find(x => x.id === 0x23e383));
+      if (!fps && defaultDur > 10000000 && defaultDur < 100000000) {
+        const rate = 1000000000 / defaultDur;
+        if (rate >= 15 && rate <= 65) fps = Math.round(rate * 1000) / 1000;
+      }
       const video = children.find(x => x.id === 0xe0 && x.complete);
       if (!video) continue;
       const fields = elements(bytes, video.data, video.end);
@@ -225,7 +263,7 @@ function mkvInfo(bytes) {
       if (!dimensions && width > 0 && height > 0 && width <= 16384 && height <= 16384) dimensions = { width, height };
     }
   }
-  return { container: 'mkv', dimensions, ...(audioLanguages.size ? { audioLanguages: [...audioLanguages] } : {}),
+  return { container: 'mkv', dimensions, ...(fps ? { fps } : {}), ...(audioLanguages.size ? { audioLanguages: [...audioLanguages] } : {}),
     ...(subtitleTracks.length ? { subtitleTracks, ...(subtitleTracks.some(t=>t.language==='tr')?{embeddedTurkish:true}:{}),...(subtitleTracks.some(t=>t.language==='en')?{embeddedEnglish:true}:{}) } : {}), ...(duration ? { duration } : {}) };
 }
 
@@ -238,8 +276,8 @@ function mp4TailInfo(bytes) {
     if (size >= 8 && start + size <= bytes.length) {
       const movie = bytes.subarray(start, start + size), dimensions = mp4Dimensions(movie), duration = mp4Duration(movie);
       if (!mp4HasVideo(movie, boxes(movie)[0])) return { invalidVideo: true };
-      const audioLanguages = mp4AudioLanguages(movie);
-      if (dimensions || duration) return { dimensions, duration, ...(audioLanguages.length ? { audioLanguages } : {}) };
+      const audioLanguages = mp4AudioLanguages(movie), fps = mp4VideoFps(movie);
+      if (dimensions || duration) return { dimensions, duration, ...(fps ? { fps } : {}), ...(audioLanguages.length ? { audioLanguages } : {}) };
     }
   }
   return null;
@@ -262,8 +300,8 @@ function mp4MetadataInfo(bytes, remaining) {
   // An incomplete moov is useful only when the complete video handler and
   // tkhd are present. Do not accept a duration from an audio-only prefix.
   if (!movie.complete && !dimensions) return null;
-  const duration = mp4Duration(bytes), audioLanguages = mp4AudioLanguages(bytes);
-  return { dimensions, duration, ...(audioLanguages.length ? { audioLanguages } : {}) };
+  const duration = mp4Duration(bytes), audioLanguages = mp4AudioLanguages(bytes), fps = mp4VideoFps(bytes);
+  return { dimensions, duration, ...(fps ? { fps } : {}), ...(audioLanguages.length ? { audioLanguages } : {}) };
 }
 // A head that holds only ftyp and padding (free/skip/wide) that runs past the
 // bytes read: no media yet, so it proves nothing by itself. One CizgiMax

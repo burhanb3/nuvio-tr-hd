@@ -813,5 +813,57 @@ test('QuickJS: JetFilmizle Gold MP4, HEAD 206 ön kontrolü ve büyük moov TR s
   // Per-lane tree-shaking + minify checks: each bundle carries only its own lane.
   assert.ok(!goojaraBundle.includes('jetfilmizle.app') && !goojaraBundle.includes('fzmovies.live'));
   assert.ok(!fastOnlineBundle.includes('archive.org') && !extraAnimeBundle.includes('dizibal.org'));
-  assert.ok(goojaraBundle.length < 120000 && fastOnlineBundle.length < 130000);
+  assert.ok(goojaraBundle.length < 135000 && fastOnlineBundle.length < 165000);
+});
+
+test('QuickJS: HDFilmIzle ve otomatik altyazı senkronizasyonu (memory:// + 4 HTTP) paket içinde çalışır', async () => {
+  // 1. HDFilmIzle inside fastOnline QuickJS bundle
+  const origin = 'https://hdfilmizle.biz';
+  const master = 'https://cdn.vmpx.online/hls2/qjs/master.m3u8';
+  const child = 'https://cdn.vmpx.online/hls2/qjs/720.m3u8';
+  const hfiFixture = makeFixture({ extra: {
+    [origin + '/ara?q=The%20Matrix']: { json: [{ t: 'Matrix', o: 'The Matrix', y: 1999, u: '/film/the-matrix' }] },
+    [origin + '/izle/the-matrix']: { body: '<script>window.__q1={"dublaj":[{"p":"S1"}]};</script>' },
+    [origin + '/go?m=the-matrix&s=dublaj&i=0']: { status: 302, headers: { location: 'https://vidmoly.biz/embed-qjs1.html' } },
+    ['https://vidmoly.biz/embed-qjs1.html']: { body: `<title>tt0133093 The Matrix 1999 1080p TR</title><script>file:"${master}"</script>` },
+    [master]: { body: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720\n${child}\n` },
+    [child]: { body: '#EXTM3U\n#EXTINF:10.0,\nseg1.ts\n#EXT-X-ENDLIST\n' }
+  } });
+  const hfiRows = await runInQuickJs(hfiFixture, {
+    code: fastOnlineBundle,
+    settings: { autoSubtitles: false, hdfilmdelisiEnabled: false, dizibalEnabled: false, purstreamEnabled: false, filmekseniEnabled: false, kultfilmlerEnabled: false, diziboxEnabled: false },
+    nativeTimers: true
+  });
+  assert.equal(hfiRows.length, 1);
+  assert.match(hfiRows[0].name, /HDFilmIzle/);
+  assert.match(hfiRows[0].title, /Ses: TR/);
+
+  // 2. Subtitle auto-sync (+75s offset) inside main QuickJS bundle
+  const fmt = s => {
+    const ms = Math.round(Math.max(0, s) * 1000), rem = ms % 1000, sec = Math.floor(ms / 1000) % 60, min = Math.floor(ms / 60000) % 60, hr = Math.floor(ms / 3600000);
+    return `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(rem).padStart(3, '0')}`;
+  };
+  const times = [];
+  for (let i = 0, t = 90; i < 80; i++) { t += (i % 5 === 0 ? 55 : 7.5 + (i % 4) * 2.1); times.push(Number(t.toFixed(3))); }
+  const enSrt = times.map((t, i) => `${i + 1}\n${fmt(t)} --> ${fmt(t + 2)}\nLine ${i + 1}\n`).join('\n');
+  const trSrt = times.map((t, i) => `${i + 1}\n${fmt(t - 75)} --> ${fmt(t - 73)}\nŞampiyon güneşli İstanbul #${i + 1}\n`).join('\n');
+  const dir = 'https://a.111477.xyz/movies/The%20Matrix%20(1999)/';
+  const fname = 'The.Matrix.1999.1080p.BluRay.x264-QJS.mp4';
+  const syncFixture = makeFixture({ extra: {
+    [dir]: { body: `<a href="${fname}">${fname}</a><a href="${fname}.en.srt">${fname}.en.srt</a><a href="${fname}.tr.srt">${fname}.tr.srt</a>`, mime: 'text/html' },
+    [dir + fname]: { body: helpers.mp4({ tail: true }), mime: 'video/mp4' },
+    [dir + fname + '.en.srt']: { body: enSrt, mime: 'text/plain; charset=utf-8' },
+    [dir + fname + '.tr.srt']: { body: trSrt, mime: 'text/plain; charset=utf-8' }
+  } });
+  const syncRows = await runInQuickJs(syncFixture, {
+    settings: { directoryEnabled: true, hostedDiscovery: false, archiveEnabled: false, playImdbEnabled: false, vixsrcEnabled: false, hdhubEnabled: false, moviesdriveEnabled: false, fzmoviesEnabled: false, jetfilmizleEnabled: false, waploadedEnabled: false, rarefilmmEnabled: false, filmmoduEnabled: false, autoSubtitles: false },
+    nativeTimers: true
+  });
+  assert.equal(syncRows.length, 1);
+  const trSubs = syncRows[0].subtitles.filter(s => s.language === 'tr');
+  assert.equal(trSubs.length, 2, '1 retimed memory:// track + 1 preserved HTTP track');
+  assert.ok(trSubs[0].url.startsWith('memory://'));
+  assert.ok(trSubs[0].url.includes('Şampiyon güneşli İstanbul'));
+  assert.match(trSubs[0].name, /SENKRON.*\+75,\d sn/);
+  assert.ok(trSubs[1].url.startsWith('https://'));
 });

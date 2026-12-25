@@ -2,16 +2,29 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.8 — 25 Aralık 2026
+
+1. **Telefonda ve masaüstü Nuvio'da doğrulanması gerekenler (henüz fiziksel cihazda denenmedi):**
+   - **Paris, Texas (1984):** VixSrc ve Purstream akışlarında en üstte `Türkçe · SENKRON · ... · Otomatik senkron (...)` (`memory://`) izinin MPV oynatıcıda Türkçe karakterlerle sorunsuz açıldığı, 4 orijinal HTTP Türkçe altyazının da altta manuel seçim/indirme için korunduğu doğrulanmalı. HDRezka'da `Tigole 23.976` izinin `Senkron doğrulandı` ile seçilip senkron gittiği kontrol edilmeli.
+   - **The Godfather (1972) HDRezka:** `SENKRON (-3,7 sn)` izinin MPV'de açılması ve indirme yapıldığında yalnız HTTP altyazıların inmesi doğrulanmalı.
+   - **Android ExoPlayer (kullanılıyorsa):** `memory://` izinin ExoPlayer başlangıcını bozmadığı (Nuvio `PlayerStartupSubtitles.kt` yerel dışı URI'yi atlar) ve Libmpv modunda çalıştığı cihazda kontrol edilmeli.
+   - **Hızlı İzle · HDFilmIzle:** Inception, Interstellar, Casino veya Spider-Man: Across the Spider-Verse filmlerinde Türkçe Dublaj ve Altyazılı HLS akışlarının oynatıldığı ve ileri sarmada kesilmediği kontrol edilmeli.
+2. **Açık kalanlar:**
+   - Referans altyazısı hiç olmayan (ne eşlenmiş EN ne HLS VTT ne yüksek güvenli EN bulunan) kaynaklarda otomatik senkron çalışmaz; yalnız FPS/süre puanlaması ve 4 HTTP alternatif uygulanır.
+   - `HDFilmIzle` araması noktalama farkına duyarlı (ör. `The Godfather Part III` vs `The Godfather: Part III`); gerçek TMDB Türkçe çeviri başlığı (`Baba 3`) bunu kapatır, çevirisi olmayan iki noktalı başlıklarda gerekirse noktalama sadeleştirmesi eklenebilir.
+   - Depo yenilendikten sonra ayarlarda `Tanı · 2.0.8` görünmeli; kaynak ekranında yenile düğmesine basılmalı.
+
 ## 2.0.7 — 28 Kasım 2026
 
 1. **Yayın:** commit ve Pages doğrulaması bu bölümün sonraki güncellemesinde kaydedilir.
 2. **Telefonda (Wi-Fi ve LTE ayrı):**
    - Depo yenilenmeli, kaynak ekranında yenile düğmesine basılmalı; `Tanı · 2.0.7` görünmeli.
-   - **Stranger Things S5E2:** "Nuvio TR HD · HDRezka" altında satırlar gelmeli (2.0.6'da süre farkı yüzünden gelmiyordu). Biri indirilip süresi (~58 dk) ve bölümün doğru olduğu kontrol edilmeli.
+   - **Stranger Things S5E2:** "Nuvio TR HD · HDRezka" altında satırlar gelmeli. Eski sıkı pencere ×1,206 oranındaki bu dosyaları reddederdi; 2.0.6'da bu bölüm ölçülmemişti. Biri indirilip süresi (~58 dk) ve bölümün doğru olduğu kontrol edilmeli.
    - **Breaking Bad S1E1 (HDRezka ve Goojara):** HDRezka 4 satır, Goojara 1 satır (480p, 0,36 GB) gelmeli. Sim'de Goojara ilk koşuda 60 sn asılan bir video düğümüne düştü, ikinci koşuda 16,8 sn'de geldi. Goojara satırı yoksa yenile düğmesine bir kez basılmalı.
 3. **Açık kalanlar:**
    - Goojara'nın bölüm süresi canlı yalnız sim'in sezon sabitiyle denendi (58 dk). Gerçek TMDB sezon yanıtıyla telefonda denenmedi.
-   - Archive/Waploaded dizi satırları artık geniş pencereyle de kabul edilebilir. Yanlış bölüm görülürse KARARLAR 2.0.7 tetikleyicisi uygulanır.
+   - Archive (zayıf bağlama) ve Waploaded dizi dosyaları sıkı pencerede kaldı; uzun pilotları yine reddedilebilir (KARARLAR 2.0.7). Bu turda iki kaynak da dizi adayı vermedi (Archive yalnız pinli dosya).
+   - Geniş pencereli dizi kaynaklarında (HDRezka, Goojara geri düşüşü, FzTvSeries, Pixeldrain) yanlış bölüm görülürse not edilmeli; kimlik denetimi değişmedi ama süre artık daha az ayırt edici.
    - FzTvSeries/FzMovies sunucuları bu bilgisayardan açılmadı; Shameless S1E1'de bu yüzden dosya yok. Telefonda açılıp açılmadığı not edilmeli.
    - Bu bilgisayarın bağlantısı test sırasında birkaç kez koptu (her seferinde art arda 2–4 vaka); kopan vakalar yeniden denendi. Kopukluk raporlarında yalnız TMDB 200, diğer bütün alanlar `timeout_or_network` görünür.
 4. **Sonraki konu (kullanıcıyla):** Nuvio fork/PR ile iOS arka plan indirmesi ve "Sezonu indir" (aşağıdaki iOS indirme notu).

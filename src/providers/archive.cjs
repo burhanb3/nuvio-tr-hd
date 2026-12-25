@@ -89,7 +89,7 @@ async function scanArchive(http, target, options = {}) {
     if(!titleJob)titleJob=Promise.resolve().then(()=>options.loadTitles?options.loadTitles():[]).catch(()=>[]);
     const titles=await titleJob;names=archiveNames(target,Array.isArray(titles)?titles:[]);return names;
   }
-  const searches = Promise.all([http.json(archiveQuery(target, true), { timeoutMs: 6500 }), http.json(archiveQuery(target), { timeoutMs: 6500 })]);
+  const searches = Promise.all([http.json(archiveQuery(target, true), { timeoutMs: 4500 }), http.json(archiveQuery(target), { timeoutMs: 4500 })]);
   // Existing exact repairs are checked while the general search is in flight.
   // A stalled search must not delay a known file's own metadata/probe work.
   const pinnedWork = mapLimit(verifiedRecords.map(r=>({identifier:r.item})),2,loadDoc);
@@ -108,12 +108,12 @@ async function scanArchive(http, target, options = {}) {
     .filter(d=>!verifiedRecords.some(r=>r.item===d.identifier))
     .filter(d => priority(d) > 0 && !/\b(sample|trailer|featurette|review|podcast|commercial|teaser)\b/.test(names.reduce((text,name)=>text.replace(name,''),normalizeTitle(d.title||''))))
     .sort((a,b) => priority(b) - priority(a));
-  const groups = await mapLimit(docs.slice(0, Math.max(0,(options.onCandidates ? 12 : 8)-verifiedRecords.length)),2,loadDoc);
+  const groups = await mapLimit(docs.slice(0, Math.max(0,(options.onCandidates ? 12 : 8)-verifiedRecords.length)),3,loadDoc);
   const pinned = await pinnedWork;
   return [...pinned,...groups].flat().filter(x=>x.url);
   async function loadDoc(doc) {
     if (typeof doc.identifier !== 'string' || !/^[\w.-]+$/.test(doc.identifier)) return [];
-    const data = await http.json(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`, { timeoutMs: 6500 });
+    const data = await http.json(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`, { timeoutMs: 4500 });
     const meta = data?.metadata;
     if (!meta || !Array.isArray(data.files) || meta.is_dark || meta.access_restricted === 'true') return [];
     const verifiedRecord = verifiedRecords.find(r => r.item === doc.identifier);
@@ -206,7 +206,7 @@ async function scanArchive(http, target, options = {}) {
         ...(pinnedItem ? { expectedFile: verifiedMetadataFile(verifiedRecord,f) } : {}),
         ...(pinnedItem && verifiedRecord.burnedSubtitleLanguage ? { burnedSubtitleLanguage: verifiedRecord.burnedSubtitleLanguage } : {}),
         sourceItemId: doc.identifier, mediaFilename: f.name, releaseYearBasis: pinnedItem ? 'content-sample-pinned-file' : yearFromTitle ? 'exact-title-and-filename' : identifierYearBound?'exact-identifier-and-filename':'metadata',
-        ...(yearFromTitle||binding.localized||aliasLookup||identifierYearBound ? { durationTolerance: 0.1 } : {}),
+        ...(yearFromTitle||binding.localized||aliasLookup||identifierYearBound ? { durationTolerance: 0.1, strictShowRuntime: true } : {}),
         requireDuration: pinnedItem || yearFromTitle || binding.localized || aliasLookup || identifierYearBound || target.runtimeMinutes > 0 && !(Number(f.length) > 0),
         source: 'Internet Archive', identity: target, identityConfidence: meta.tmdb_id ? 100 : 90 }));
     if (candidates.length && options.onCandidates && !http.expired()) await options.onCandidates(candidates);

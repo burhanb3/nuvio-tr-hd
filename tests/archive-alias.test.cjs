@@ -34,5 +34,5 @@ test('Archive: gerçek yalnız Hintçe ses elenir; Japonca/EN ve okunamayan ses 
 });
 test('Archive: resmi alias aramasında metadata özgün adı sunsa da gerçek süre şartı korunur',async()=>{
  const f=fixture(),m=f['https://archive.org/metadata/alias-fixture'].json;m.metadata={title:target.originalTitle,date:'2020-01-01'};
- const http=createHttp({fetchImpl:fixtureFetch(f)});try{const[c]=await scanArchive(http,target);assert.ok(c);assert.equal(c.requireDuration,true);assert.equal(c.durationTolerance,0.1);}finally{http.close();}
+ const http=createHttp({fetchImpl:fixtureFetch(f)});try{const[c]=await scanArchive(http,target);assert.ok(c);assert.equal(c.requireDuration,true);assert.equal(c.durationTolerance,0.1);assert.equal(c.strictShowRuntime,true);}finally{http.close();}
 });

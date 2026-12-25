@@ -18,7 +18,7 @@ function configuration(settings = {}, injectedKey) {
     anizoneOptInEnabled: settings.anizoneOptInEnabled === true,
     fzmoviesEnabled: settings.fzmoviesEnabled !== false,
     jetfilmizleEnabled: settings.jetfilmizleEnabled !== false,
-    kultfilmlerEnabled: settings.kultfilmlerEnabled !== false, diziboxEnabled: settings.diziboxEnabled !== false,
+    kultfilmlerEnabled: settings.kultfilmlerEnabled !== false, hdfilmizleEnabled: settings.hdfilmizleEnabled !== false, diziboxEnabled: settings.diziboxEnabled !== false,
     fztvseriesEnabled: settings.fztvseriesEnabled !== false,
     hdrezkaEnabled: settings.hdrezkaEnabled !== false,
     hdfilmdelisiEnabled:settings.hdfilmdelisiEnabled!==false,
@@ -27,7 +27,7 @@ function configuration(settings = {}, injectedKey) {
     moviesdriveEnabled:settings.moviesdriveEnabled!==false,
     cizgimaxEnabled:settings.cizgimaxEnabled!==false,
     cizgimaxOnlineEnabled:settings.cizgimaxOnlineEnabled!==false,
-    autoSubtitles: settings.autoSubtitles !== false, subtitleRequired: settings.subtitlePolicy === 'require',
+    autoSubtitles: settings.autoSubtitles !== false, autoSyncSubtitles: settings.autoSyncSubtitles !== false, subtitleRequired: settings.subtitlePolicy === 'require',
     detailedHlsMetadata: settings.detailedHlsMetadata === true,
     minimumQuality: [0,480,720,1080].includes(Number(settings.minimumQuality || 0)) ? Number(settings.minimumQuality || 0) : 0,
     maxResults: Math.max(3, Math.min(20, Number(settings.maxResults) || 20)) };

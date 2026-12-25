@@ -7,18 +7,20 @@ const headers = { Referer: VIX_ORIGIN + '/' };
 function parseMaster(text) {
   const variants = [];
   const lines = text.split(/\r?\n/);
-  let turkish = null;
+  let turkish = null, english = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=SUBTITLES/.test(line) && /LANGUAGE="(?:tur|tr)"/.test(line))
-      turkish = safeUrl(line.match(/URI="([^"]+)"/)?.[1]);
+    if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=SUBTITLES/.test(line) && !/FORCED=YES/i.test(line)) {
+      if (/LANGUAGE="(?:tur|tr)"/.test(line)) turkish = safeUrl(line.match(/URI="([^"]+)"/)?.[1]);
+      else if (!english && /LANGUAGE="(?:eng|en)"/.test(line)) english = safeUrl(line.match(/URI="([^"]+)"/)?.[1]);
+    }
     if (line.startsWith('#EXT-X-STREAM-INF:')) {
       const resolution = line.match(/RESOLUTION=(\d+)x(\d+)/);
       const url = safeUrl(lines[i + 1]?.trim());
       if (url && resolution) variants.push({ height: Number(resolution[2]), url });
     }
   }
-  return { variants, turkish };
+  return { variants, turkish, english };
 }
 
 async function loadVixBundle(http, tmdbId, target) {
@@ -45,18 +47,22 @@ async function loadVixBundle(http, tmdbId, target) {
   if (!master?.text.startsWith('#EXTM3U')) return null;
   const parsed = parseMaster(master.text);
   if (!parsed.variants.length) return null;
-  let subtitleUrl = null;
-  if (parsed.turkish?.startsWith(VIX_ORIGIN + '/playlist/')) {
-    const track = await http.text(parsed.turkish, { headers });
+  let subtitleUrl = null, englishSubtitleUrl = null;
+  const extractSingleVtt = async playlistUrl => {
+    if (!playlistUrl?.startsWith(VIX_ORIGIN + '/playlist/')) return null;
+    const track = await http.text(playlistUrl, { headers });
     if (track?.text.startsWith('#EXTM3U')) {
       const urls = track.text.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
       // A segmented subtitle playlist is kept in the HLS master. Only a whole
       // single VTT is also exported as an external subtitle track.
-      if (urls.length === 1 && /\.vtt(?:$|[?#])/i.test(urls[0])) subtitleUrl = safeUrl(urls[0], parsed.turkish);
+      if (urls.length === 1 && /\.vtt(?:$|[?#])/i.test(urls[0])) return safeUrl(urls[0], playlistUrl);
     }
-  }
-  return { embedTitle, master: master.text, masterUrl, variants: parsed.variants, subtitleUrl,
-    embeddedTurkish: !!parsed.turkish, expiresAt: Math.min(Number(expires) * 1000, Date.now() + 300000) };
+    return null;
+  };
+  if (parsed.turkish) subtitleUrl = await extractSingleVtt(parsed.turkish);
+  if (!subtitleUrl && parsed.english) englishSubtitleUrl = await extractSingleVtt(parsed.english);
+  return { embedTitle, master: master.text, masterUrl, variants: parsed.variants, subtitleUrl, englishSubtitleUrl,
+    embeddedTurkish: !!parsed.turkish, embeddedEnglish: !!parsed.english, expiresAt: Math.min(Number(expires) * 1000, Date.now() + 300000) };
 }
 
 function vixCandidates(bundle, target, origin) {
@@ -94,8 +100,11 @@ async function scanVixDirect(http, target) {
   const url = bundle.masterUrl + '&nuvio_format=master.m3u8';
   return [{ url, filename: `${target.originalTitle}.${target.year}.VixSrc`, headers,
     hlsMaster: { url, text: bundle.master },
-    subtitles: bundle.subtitleUrl ? [{ url: bundle.subtitleUrl, language: 'tr', releaseName: 'VixSrc Türkçe', _scope: 'paired' }] : [],
-    embeddedTurkish: bundle.embeddedTurkish, claimedQuality: 'Otomatik HLS',
+    subtitles: [
+      ...(bundle.subtitleUrl ? [{ url: bundle.subtitleUrl, language: 'tr', releaseName: 'VixSrc Türkçe', _scope: 'paired' }] : []),
+      ...(bundle.englishSubtitleUrl ? [{ url: bundle.englishSubtitleUrl, language: 'en', releaseName: 'VixSrc İngilizce', _scope: 'paired' }] : []),
+    ],
+    embeddedTurkish: bundle.embeddedTurkish, embeddedEnglish: bundle.embeddedEnglish, claimedQuality: 'Otomatik HLS',
     subtitleBase: VIX_ORIGIN + '/', source: 'VixSrc', identity: target, identityConfidence: 95 }];
 }
 module.exports = { loadVixBundle, vixCandidates, scanVixDirect, selectMaster, parseMaster };
