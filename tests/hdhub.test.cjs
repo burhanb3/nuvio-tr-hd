@@ -164,3 +164,31 @@ test('telefonun çözdüğü public imzalı dosya köprüde kaydedilir; keyfi/ya
     assert.deepEqual(await registerDownloads(http, [{ ...candidate, filename: 'Wrong.Movie.1999.mkv' }], target), []);
   } finally { http.close(); }
 });
+
+test('HDHub aynı yayıncı alan adı geçişini izler; yabancı alan adına yönlendirme reddedilir', async () => {
+  const { fixture, file, page } = hdFixture();
+  const moved = 'https://4khdhub.one';
+  const movedFixture = {
+    ...fixture,
+    [HDHUB_ORIGIN + '/?s=The%20Matrix']: { status: 302, headers: { location: moved + '/?s=The%20Matrix' } },
+    [moved + '/?s=The%20Matrix']: { body: '<a href="/matrix-movie-1/">Download The Matrix (1999)</a>' },
+    [moved + '/matrix-movie-1/']: { body: page }
+  };
+  const http = createHttp({ fetchImpl: fixtureFetch(movedFixture) });
+  try {
+    const rows = await scanHdHub(http, target, { allowExtensionless: true });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].url, file);
+  } finally { http.close(); }
+
+  const evilFixture = {
+    ...fixture,
+    [HDHUB_ORIGIN + '/?s=The%20Matrix']: { status: 302, headers: { location: 'https://evil.test/?s=The%20Matrix' } },
+    'https://evil.test/?s=The%20Matrix': { body: '<a href="/matrix-movie-1/">Download The Matrix (1999)</a>' },
+    'https://evil.test/matrix-movie-1/': { body: page }
+  };
+  const evilHttp = createHttp({ fetchImpl: fixtureFetch(evilFixture) });
+  try {
+    assert.deepEqual(await scanHdHub(evilHttp, target, { allowExtensionless: true }), []);
+  } finally { evilHttp.close(); }
+});

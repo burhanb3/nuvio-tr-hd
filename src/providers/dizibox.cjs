@@ -34,9 +34,21 @@ function seriesAddress(html){
   return href?safeUrl(href):null;
 }
 function seriesMatches(html,url,target){
-  const m=String(html).match(/<h1\b[^>]*>\s*(?:<i\b[^>]*><\/i>\s*)?<a href=["']([^"']+)["'][^>]*>([^<]{1,200})<\/a>\s*<\/h1>\s*<div class=["']title-terms\b[\s\S]{0,1500}?\/yil\/(\d{4})\//i);
+  const text=String(html);
+  const m=text.match(/<h1\b[^>]*>\s*(?:<i\b[^>]*><\/i>\s*)?<a href=["']([^"']+)["'][^>]*>([^<]{1,200})<\/a>\s*<\/h1>\s*<div class=["']title-terms\b([\s\S]{0,1500})/i);
+  if(!m||safeUrl(m[1])!==url||!sameName(decodeEntities(m[2]),target))return false;
   // The series page's year tag is the first-air year (Shameless 2011 vs 2004).
-  return!!m&&safeUrl(m[1])===url&&sameName(decodeEntities(m[2]),target)&&Number(m[3])===target.year;
+  const yil=m[3].match(/\/yil\/(\d{4})\//i);
+  if(yil)return Number(yil[1])===target.year;
+  // Brand-new premieres can briefly lack a /yil/YYYY/ taxonomy tag. Accept
+  // only when Season 1 is the sole listed season and the earliest explicit
+  // episode date in #category-posts matches target.year.
+  const seasons=text.match(/<div\b[^>]*\bid=["']seasons-list["'][^>]*>([\s\S]{0,2000}?)<\/div>/i)?.[1]||'';
+  const seasonNums=[...seasons.matchAll(/\b(\d{1,2})\.\s*Sezon\b/gi)].map(r=>Number(r[1]));
+  if(!seasonNums.length||seasonNums.some(n=>n!==1))return false;
+  const posts=text.match(/<div\b[^>]*\bid=["']category-posts["'][^>]*>([\s\S]{0,150000}?)(?:<\/section>|<div\b[^>]*\bid=["']comments)/i)?.[1]||'';
+  const years=[...posts.matchAll(/<i\s+class=["']icon icon-clock["']><\/i>\s*\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]{3,12}\s+((?:19|20)\d{2})\b/gi)].map(r=>Number(r[1]));
+  return years.length>0&&Math.min(...years)===target.year;
 }
 function kingAddress(html){
   const at=String(html).indexOf('id="video-area"');if(at<0)return null;

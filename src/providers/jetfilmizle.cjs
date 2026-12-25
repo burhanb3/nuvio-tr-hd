@@ -2,8 +2,13 @@
 const {safeUrl,normalizeTitle,mapLimit}=require('../util.cjs');
 const {decodeEntities}=require('./directory.cjs');
 const {syntheticFilename}=require('./page-data.cjs');
-const ORIGIN='https://jetfilmizle.app';
+const ORIGIN='https://jetfilmizle.uk';
 const PLAYER='https://videopark.top';
+function jetOrigin(value){
+  const url=safeUrl(value);if(!url)return null;
+  const u=new URL(url);
+  return /^https:\/\/(?:www\.)?jetfilmizle\.(?:uk|app|cx|bz|tv|org|com|net|pro|cc|co|me|to|live|life|lol|xyz)$/i.test(u.origin)?u.origin:null;
+}
 const UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 // Measured 25 Nov (this PC): the "Gold" button of the Turkish-dub tab opens
 // the site's own Drive-backed player. Its plain or per-quality worker URL
@@ -11,10 +16,11 @@ const UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605
 const QUALITIES=[2160,1440,1080,720,480,360,240];
 
 const key=value=>normalizeTitle(decodeEntities(String(value||'')).replace(/['’`]/g,''));
-function cards(html){
+function cards(html,expectedOrigin=null){
   const rows=[];
   for(const part of String(html).split(/<div class="[^"]*\bfilm-card\b[^"]*"/).slice(1,61)){
-    const href=part.match(/<a\b[^>]*\bhref="https:\/\/jetfilmizle\.app\/film\/([a-z0-9][a-z0-9-]{0,150})"/)?.[1];
+    const m=part.match(/<a\b[^>]*\bhref="(https:\/\/[^"\/]+)\/film\/([a-z0-9][a-z0-9-]{0,150})"/);
+    const hrefOrigin=m&&jetOrigin(m[1]),href=hrefOrigin&&(!expectedOrigin||hrefOrigin===expectedOrigin)?m[2]:null;
     const title=part.match(/<h3 class="fc-title">([^<]{1,200})<\/h3>/)?.[1];
     const year=Number(part.match(/<span class="fc-year">\s*(\d{4})\s*<\/span>/)?.[1]);
     const original=part.match(/<span class="fc-orig">([^<]{1,200})<\/span>/)?.[1];
@@ -85,9 +91,14 @@ async function rangeTotal(http,url){
 }
 async function scanJetFilmizle(http,target,options={}){
   if(target.type!=='movie'||target.isAnime||!/^tt\d{5,10}$/.test(target.imdbId||''))return [];
+  let origin=ORIGIN;
   const page=async(url,value={})=>{
     const r=await http.text(url,{maxChars:600000,...value,headers:{'User-Agent':UA,...(value.headers||{})}});
-    return r&&new URL(r.url).origin===new URL(url).origin?r:null;
+    if(!r)return null;
+    const expected=new URL(url).origin,actual=new URL(r.url).origin;
+    if(actual===expected)return r;
+    if(expected===origin&&jetOrigin(actual)){origin=actual;return r;}
+    return null;
   };
   let names=[...new Set([target.originalTitle,...(target.searchTitles||[])].map(key).filter(Boolean))],localized=null;
   const queries=[...new Set((target.searchTitles||[target.originalTitle]).map(v=>decodeEntities(String(v||'')).trim()).filter(Boolean))].slice(0,1);
@@ -95,7 +106,7 @@ async function scanJetFilmizle(http,target,options={}){
   const tryCards=async rows=>{
     for(const row of matchingCards(rows,names,target)){
       if(http.expired())return;
-      const film=await page(ORIGIN+'/film/'+row.slug,{headers:{Referer:ORIGIN+'/'}});
+      const film=await page(origin+'/film/'+row.slug,{headers:{Referer:origin+'/'}});
       const ids=film?imdbIds(film.text):[];
       if(ids.length===1&&ids[0]===target.imdbId){bound=film;return;}
     }
@@ -112,8 +123,8 @@ async function scanJetFilmizle(http,target,options={}){
       if(!queries.length)break;
     }
     for(const query of queries){
-      const search=await page(ORIGIN+'/arama?q='+encodeURIComponent(query),{headers:{Referer:ORIGIN+'/'}});
-      if(search){searched=true;await tryCards(cards(search.text));}
+      const search=await page(origin+'/arama?q='+encodeURIComponent(query),{headers:{Referer:origin+'/'}});
+      if(search){searched=true;await tryCards(cards(search.text,origin));}
       if(bound||http.expired())break;
     }
   }
@@ -121,11 +132,11 @@ async function scanJetFilmizle(http,target,options={}){
   const filmId=bound.text.match(/name="film_id" value="(\d{1,10})"/)?.[1];
   if(!filmId||http.expired())return [];
   const gold=async(type,index)=>{
-    const frame=await page(ORIGIN+'/jetplayer',{method:'POST',headers:{Origin:ORIGIN,Referer:bound.url,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded'},
+    const frame=await page(origin+'/jetplayer',{method:'POST',headers:{Origin:origin,Referer:bound.url,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded'},
       body:'film_id='+filmId+'&source_index='+index+'&player_type='+type,maxChars:20000});
     const player=frame?goPlayer(frame.text,type):null;
     if(!player||new URL(player).origin!==PLAYER||http.expired())return [];
-    const playerPage=await page(player,{headers:{Referer:ORIGIN+'/'},maxChars:100000});
+    const playerPage=await page(player,{headers:{Referer:origin+'/'},maxChars:100000});
     const video=playerPage?workerVideo(playerPage.text):null;
     if(!video||http.expired())return [];
     const urls=variantUrls(video,await http.json(video.base+'/v/'+video.id+'/info',{timeoutMs:4000}));
@@ -157,4 +168,4 @@ async function scanJetFilmizle(http,target,options={}){
   const dubUrls=new Set(dub.map(r=>r.url));
   return [...dub.map(r=>row('dublaj',r)),...subtitled.filter(r=>!dubUrls.has(r.url)).map(r=>row('altyazili',r))];
 }
-module.exports={scanJetFilmizle,cards,matchingCards,imdbIds,goldIndex,goldIndexes,goPlayer,workerVideo,variantUrls,rangeTotal,ORIGIN,PLAYER};
+module.exports={scanJetFilmizle,cards,matchingCards,imdbIds,goldIndex,goldIndexes,goPlayer,workerVideo,variantUrls,rangeTotal,jetOrigin,ORIGIN,PLAYER};

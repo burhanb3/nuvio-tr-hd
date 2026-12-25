@@ -2,6 +2,29 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.10 — 25 Aralık 2026: yeni çıkan 2026 yapımları (Harry Potter 2026) ve alan adı geçişleri
+
+Kullanıcı yeni çıkan 2026 yapımlarının (özellikle HBO Harry Potter 2026 dizisi, TMDB `224377`, IMDb `tt13918446`) ve güncel yapımların çok az göründüğünü veya hiç çıkmadığını bildirdi.
+
+- **Teşhis (canlı Node — 19 sağlayıcı sağlık taraması + Harry Potter 2026 S01E01 adım adım izleme):**
+  - 4 mevcut tarama (`main`, `fastOnline`, `hdrezka`, `goojara`) Harry Potter (2026) S01E01 için `0` sonuç dönüyordu.
+  - **4KHDHub (`hdhub.cjs`):** `4khdhub.one` → `4khdhub.lol` 302 geçişi sonrası `new URL(pageUrl).origin !== HDHUB_ORIGIN` tüm aramaları boş döndürüyordu.
+  - **JetFilmizle (`jetfilmizle.cjs`):** `jetfilmizle.app` → `jetfilmizle.uk` 302 geçişi sonrası katı origin + `cards()` içindeki sabit `.app` regex'i tüm aramaları boş döndürüyordu.
+  - **MoviesDrive (`moviesdrive.cjs`):** `new5` → `new7.moviesdrive.cyou` 302 RTT harcıyordu; `fileMatches` sezon/kitap alt başlıklı (`Harry.Potter.and.the.Philosophers.Stone.S01E01...mkv`) dosya adını reddediyordu; Pixeldrain bulunmayan 720p/4K sürümlerde `FSLv2`/`FSL` R2 bağlantıları okunmuyordu.
+  - **DiziBox (`dizibox.cjs`):** Bölüm bulunup AES oynatıcıdan 1080p HLS çözülmesine rağmen yeni dizi sayfasında henüz `/yil/2026/` etiketi olmadığı için `seriesMatches` reddediyordu.
+  - **FilmEkseni (`filmekseni.cjs`):** Site `App\Models\TVSeries` (1080p DUAL TR/EN + eşlenmiş TR/EN VTT) sunmasına rağmen tarama yalnız `movie` ile sınırlıydı.
+- **Uygulama:**
+  - `hdhub.cjs`: `HDHUB_ORIGIN = 'https://4khdhub.lol'` + güvenli aynı-yayıncı `hdhubOrigin` TLD geçiş desteği.
+  - `jetfilmizle.cjs`: `ORIGIN = 'https://jetfilmizle.uk'` + `jetOrigin` ile dinamik `cards(html, origin)` ve `jetplayer` origin takibi.
+  - `moviesdrive.cjs` + `core.cjs`: `ORIGIN = 'https://new7.moviesdrive.cyou'`; `fileMatches` içinde IMDb bağlı dizilerde bağlaçla başlayan sezon/kitap alt başlığına izin (`Example Series Two` reddedilmeye devam eder); Pixeldrain yoksa/reddedilirse `FSLv2`/`FSL` Cloudflare R2 / `.workers.dev` doğrudan MKV/MP4 yedeği (`allowExtensionless` + `registerDownloads` köprü kurallarıyla).
+  - `dizibox.cjs`: `/yil/YYYY/` varsa eskisi gibi tek yetkili kalır; yoksa yalnızca `seasons-list` tek `1. Sezon` içeriyorsa ve `#category-posts` `icon-clock` en eski yılı `target.year` ile eşleşiyorsa kabul edilir.
+  - `filmekseni.cjs` + `core.cjs`: `App\Models\TVSeries` (`dizi/<slug>/sezon-N/bolum-M/`) desteği; `pageMatches` TV başlığında `izle` sonekini soyar, `playerCandidate` tam IMDb + yapışık/ayrık tam `SxxExx` (`playerEpisodeMatches`) doğrular.
+- **Canlı Node doğrulaması:**
+  - **Harry Potter (2026) S01E01:** 0 → `4KHDHub` 2× 4K 2160p MKV (`3840×1744`, 7,4 GB, EN ses, indirilebilir), `MoviesDrive` 4K 2160p + 720p MKV (`3840×1744` & `1280×582`, indirilebilir), `DiziBox` 1080p Türkçe altyazılı HLS (`1920×1080`, 2,35 sn).
+  - **Stranger Things S01E01 (`FilmEkseni TV`):** 1080p + 480p DUAL TR/EN HLS + 2 eşlenmiş VTT (`tur`, `eng`), 2,37 sn.
+  - **Inception (`JetFilmizle .uk`):** 371 MB indirilebilir MP4 (`640×266`, 148,1 dk, `Range 206`).
+- **Testler:** 426/426 (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.9 — 25 Aralık 2026: indirilebilir kaynaklarda süre/span/küme tabanlı altyazı senkronizasyonu
 
 Kullanıcı 2.0.8'i telefonda Paris, Texas'ı indirerek denedi ve hâlâ tam senkron olmadığını bildirdi.

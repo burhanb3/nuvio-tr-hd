@@ -2,6 +2,15 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.10 — 25 Aralık 2026
+
+1. **Telefonda doğrulanması gerekenler (henüz fiziksel cihazda denenmedi):**
+   - Depoyu yenileyip `Tanı · 2.0.10` görüldüğünü doğrulayın; film/dizi kaynak ekranında üstteki **yenile** düğmesine basın.
+   - **Harry Potter (2026) S01E01:** Ana listede `4KHDHub` (4K/1080p MKV) ve `MoviesDrive` (4K/720p MKV) indirilebilir dosyalarının, `Hızlı İzle` altında `DiziBox` 1080p Türkçe altyazılı akışının geldiğini ve oynatıldığını kontrol edin.
+   - **Güncel filmler (`4KHDHub` & `JetFilmizle`):** Alan adı geçişi sonrası `4KHDHub` ve `JetFilmizle` (dublaj/altyazılı Gold MP4) sonuçlarının yeniden listelendiğini kontrol edin.
+   - **Diziler (`Hızlı İzle · FilmEkseni`):** Stranger Things gibi dizilerde FilmEkseni'nin 1080p DUAL TR/EN HLS + eşlenmiş TR/EN VTT seçeneklerinin geldiğini kontrol edin.
+2. **Not:** `DiziBal` ve `HDFilmIzle` bazı anlarda/ağlarda zaman aşımına düşebilir; mevcut erken kesme koruması diğer sağlayıcıları bekletmez.
+
 ## 2.0.9 — 25 Aralık 2026
 
 1. **Telefonda doğrulanması gerekenler:**

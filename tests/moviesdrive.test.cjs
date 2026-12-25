@@ -4,7 +4,7 @@ const {scanMoviesDrive,titleMatches,fileMatches,searchPages,releaseEntries,pixel
 const {probe}=require('../src/media/probe.cjs'),{createHttp}=require('../src/http.cjs');
 const {fixtureFetch,ebml,mp4}=require('./helpers.cjs');
 const target={tmdbId:123456,type:'movie',originalTitle:'Example Movie',searchTitles:['Example Movie'],year:2020,imdbId:'tt1234567',runtimeMinutes:120};
-const origin='https://new5.moviesdrive.cyou',archive='https://mdrive.lol/archive/123/',hub='https://hubcloud.ist/drive/example1',terminal='https://gamerxyt.com/hubcloud.php?id=example',pixel='https://pixeldrain.dev/u/Example1',file='https://pixeldrain.dev/api/file/Example1';
+const origin='https://new7.moviesdrive.cyou',archive='https://mdrive.lol/archive/123/',hub='https://hubcloud.ist/drive/example1',terminal='https://gamerxyt.com/hubcloud.php?id=example',pixel='https://pixeldrain.dev/u/Example1',file='https://pixeldrain.dev/api/file/Example1';
 const filename='[[ moviesdrives.com ]] Example.Movie.2020.2160p.English.mkv';
 function media(width=3840,height=1600,language='eng'){
  const size=n=>[n>>8,n&255],duration=Buffer.alloc(8);duration.writeDoubleBE(7200000);
@@ -63,17 +63,17 @@ test('MoviesDrive: sorgusuz /search.php yönlendirmesindeki son yazılar JSON’
 });
 
 test('MoviesDrive: aramayı koruyan ilan edilmiş geçiş yeniden istek açmaz; yabancı köken ve geçiş döngüsü kabul edilmez',async()=>{
- const suffix='/search.php?q=Example%20Movie&page=1',next='https://new6.moviesdrive.beer';
+ const suffix='/search.php?q=Example%20Movie&page=1',next='https://new8.moviesdrive.beer';
  const f=fixture(),search=f[origin+suffix],page=f[origin+'/example-movie-2020/'];
  f[origin+suffix]={status:302,headers:{location:next+suffix}};f[next+suffix]=search;f[next+'/example-movie-2020/']=page;
  const calls=[],http=createHttp({fetchImpl:fixtureFetch(f,calls)});try{assert.equal((await scanMoviesDrive(http,target)).length,1);assert.equal(calls.filter(c=>c.url===next+suffix).length,1);}finally{http.close();}
- for(const destination of['https://other.test/search.php','https://new6.moviesdrive.beer.other.test/search.php',next+'/search.php']){
+ for(const destination of['https://other.test/search.php','https://new8.moviesdrive.beer.other.test/search.php',next+'/search.php']){
   const bad=fixture();bad[origin+suffix]={status:302,headers:{location:destination}};bad[destination]=search;
-  if(destination===next+'/search.php'){bad[next+suffix]={status:302,headers:{location:'https://new7.moviesdrive.beer/search.php'}};bad['https://new7.moviesdrive.beer/search.php']=search;}
+  if(destination===next+'/search.php'){bad[next+suffix]={status:302,headers:{location:'https://new9.moviesdrive.beer/search.php'}};bad['https://new9.moviesdrive.beer/search.php']=search;}
   const attempts=[],h=createHttp({fetchImpl:fixtureFetch(bad,attempts)});try{
    assert.deepEqual(await scanMoviesDrive(h,target),[]);
    assert.ok(!attempts.some(c=>/\/archive\/|hubcloud|pixeldrain/.test(c.url)));
-   assert.ok(!attempts.some(c=>c.url==='https://new7.moviesdrive.beer'+suffix));
+   assert.ok(!attempts.some(c=>c.url==='https://new9.moviesdrive.beer'+suffix));
   }finally{h.close();}
  }
 });
@@ -119,4 +119,14 @@ test('Uzantısız MKV izni genel format kontrolünü gevşetmez; açık .mp4, ek
  for(const [url,extra,body]of[[file,{expectedContainer:'mkv'},media()],[file+'.mp4',{expectedContainer:'mkv',expectedSize:media().length},media()],[file,{expectedContainer:'mkv',expectedSize:100},'#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\na.ts\n']]){
   const http=createHttp({fetchImpl:fixtureFetch({[url]:{body,mime:'video/mp4'}})});try{assert.equal(await probe(http,{url,headers:{},allowExtensionlessMkv:true,...extra},true),null);}finally{http.close();}
  }
+});
+test('MoviesDrive: Pixeldrain yoksa veya reddedilirse FSLv2 R2 doğrudan MKV adayı kullanılır',async()=>{
+ const f=fixture(),r2='https://bucket.r2.cloudflarestorage.com/Example.Movie.2020.2160p.mkv?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature='+'a'.repeat(64);
+ f[terminal]={body:`<a href="${r2.replaceAll('&','&amp;')}">FSLv2 Server</a>`};
+ f[r2]={body:media(),headStatus:403};
+ const http=createHttp({fetchImpl:fixtureFetch(f)});
+ try{
+  const rows=await scanMoviesDrive(http,target);assert.equal(rows.length,1);assert.equal(rows[0].source,'MoviesDrive / HubCloud');assert.equal(rows[0].url,r2);
+  const v=await probe(http,rows[0]);assert.equal(v.downloadable,true);assert.deepEqual(v.dimensions,{width:3840,height:1600});
+ }finally{http.close();}
 });

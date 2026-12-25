@@ -52,3 +52,26 @@ test('FilmEkseni: sabit kalite/ses, trailer, dış iframe ve başka dosyanın al
  assert.equal(playerCandidate(body.replace('aistream-legacy-master.m3u8','trailer.mp4'),entry,target),null);
  const calls=[],h=createHttp({fetchImpl:fixtureFetch(f,calls)});try{assert.deepEqual(await scanFilmEkseni(h,{...target,type:'tv'}),[]);assert.equal(calls.length,0);}finally{h.close();}
 });
+
+test('FilmEkseni TV: App\\Models\\TVSeries bölüm sayfası ve SxxExx + IMDb oynatıcı bağıyla dual HLS ve VTT verir; yanlış bölüm reddedilir',async()=>{
+ const tvTarget={...target,type:'tv',originalTitle:'Example Series',searchTitles:['Example Series'],season:1,episode:2};
+ const tvRow={title:'Örnek Dizi',slug:'dizi/example-series',releaseYear:'2020',contentableType:'App\\Models\\TVSeries'};
+ const template=Buffer.from('<iframe data-src="//eksenload.top/eplayer/{url}"></iframe>').toString('base64');
+ const showPage='<h1>Örnek Dizi izle</h1><p>Example Series</p><a href="'+root+'/yil/2020/">2020</a><a href="https://www.imdb.com/title/tt1234567">IMDb</a>';
+ const epPage='<h1>Örnek Dizi 1. Sezon 2. Bölüm</h1><div x-data="videoPlayerData(JSON.parse(\''+quote({dual:[{service_slug:'vip',link:id,template}]})+'\'))"></div>';
+ const config={file:url,type:'hls',tracks:[{file:url.replace('aistream-legacy-master.m3u8','sub_tur.vtt'),label:'Türkçe'}]};
+ const f={
+  [root+'/api/search?q=Example%20Series']:{json:{data:[tvRow]}},
+  [root+'/dizi/example-series/']:{body:showPage},
+  [root+'/dizi/example-series/sezon-1/bolum-2/']:{body:epPage},
+  [player+'/eplayer/'+id]:{body:'<title>ExampleSeriesS01E02DUAL-tt1234567</title><script>jwplayer().setup(JSON.parse(\''+quote(config)+'\'));</script>'},
+  [url]:fixture()[url],[config.tracks[0].file]:{body:vtt,mime:'text/vtt'}
+ };
+ const http=createHttp({fetchImpl:fixtureFetch(f)});
+ try{
+  const rows=await scanFilmEkseni(http,tvTarget);assert.equal(rows.length,1);assert.equal(rows[0].subtitles.length,1);
+  assert.equal(playerCandidate(f[player+'/eplayer/'+id].body.replace('S01E02','S01E03'),{url:player+'/eplayer/'+id,id},tvTarget),null);
+  assert.equal(playerCandidate(f[player+'/eplayer/'+id].body.replace('S01E02','S01E02-E03'),{url:player+'/eplayer/'+id,id},tvTarget),null);
+  assert.equal(playerCandidate(f[player+'/eplayer/'+id].body.replace('tt1234567','tt9999999'),{url:player+'/eplayer/'+id,id},tvTarget),null);
+ }finally{http.close();}
+});

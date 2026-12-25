@@ -4,7 +4,13 @@ const { anchors,decodeEntities,filenameIdentity } = require('./directory.cjs');
 const { decodeUtf8 } = require('../subtitles.cjs');
 const { matchesEpisode } = require('../matching.cjs');
 const {pixelPage,publicFile}=require('./pixeldrain.cjs');
-const HDHUB_ORIGIN = 'https://4khdhub.one';
+const HDHUB_ORIGIN = 'https://4khdhub.lol';
+function hdhubOrigin(value) {
+  const url = safeUrl(value);
+  if (!url) return null;
+  const u = new URL(url);
+  return /^https:\/\/(?:www\.)?4khdhub\.(?:lol|one|dad|fans|com|net|org|zip|foo|rip|cc|io|tv|me|pro)$/i.test(u.origin) ? u.origin : null;
+}
 
 function decode64(value) {
   if (typeof value !== 'string' || value.length > 30000) return null;
@@ -62,7 +68,7 @@ function pageMatches(html, target, posterPaths = []) {
   }
   return false;
 }
-function releaseEntries(html, target) {
+function releaseEntries(html, target, origin = HDHUB_ORIGIN) {
   const out = [];
   const sections = target.type === 'tv' ? html.split(/<div\s+class="episode-download-item\b/).slice(1, 650) :
     html.split(/<div\s+class="download-item\b/).slice(1, 121);
@@ -77,7 +83,7 @@ function releaseEntries(html, target) {
     const years = normalized.match(/\b(?:19|20)\d{2}\b/g);
     if (years?.some(y => !acceptedYears.includes(Number(y)))) continue;
     const link = anchors(section).find(a => /Download HubCloud/i.test(a.text));
-    const url = safeUrl(link?.href, HDHUB_ORIGIN + '/');
+    const url = safeUrl(link?.href, origin + '/');
     if (!url || !/^greenmotors\.(?:club|cc)$/i.test(new URL(url).hostname)) continue;
     const sizeHint = section.match(/>\s*([\d.,]+)\s*(Gi?B|Mi?B)\s*</i);
     const amount = Number(sizeHint?.[1]?.replace(',','.'));
@@ -163,6 +169,8 @@ async function resolveRelease(http, entry, target, allowExtensionless,onCandidat
 async function scanHdHub(http, target, options = {}) {
   const search = await http.text(HDHUB_ORIGIN + '/?s=' + encodeURIComponent(target.originalTitle));
   if (!search) return [];
+  const activeOrigin = hdhubOrigin(search.url);
+  if (!activeOrigin) return [];
   const years = target.type === 'movie' ? [target.year, ...(target.releaseYears || [])] : [target.year];
   const expected = normalizeTitle(target.originalTitle);
   const result = anchors(search.text).find(a => years.some(year => {
@@ -170,9 +178,10 @@ async function scanHdHub(http, target, options = {}) {
     return target.type === 'tv' ? (' ' + title + ' ').includes(' ' + expected + ' ' + year + ' ') : title.endsWith(expected + ' ' + year);
   }));
   const pageUrl = result && safeUrl(result.href, search.url);
-  if (!pageUrl || new URL(pageUrl).origin !== HDHUB_ORIGIN) return [];
+  if (!pageUrl || new URL(pageUrl).origin !== activeOrigin) return [];
   const page = await http.text(pageUrl, { maxChars: target.type === 'tv' ? 1000000 : 700000 });
-  if (!page) return [];
+  const pageOrigin = page && hdhubOrigin(page.url);
+  if (!pageOrigin) return [];
   let bound = pageMatches(page.text, target);
   // Many series pages show a non-primary (other language or season) poster.
   // Only then, and only after type/title/year already matched, ask TMDB for
@@ -180,7 +189,7 @@ async function scanHdHub(http, target, options = {}) {
   if (!bound && options.loadPosters && seriesPagePoster(page.text, target) && !http.expired())
     bound = pageMatches(page.text, target, await options.loadPosters());
   if (!bound) return [];
-  const entries = releasePlan(releaseEntries(page.text, target));
+  const entries = releasePlan(releaseEntries(page.text, target, pageOrigin));
   const resolved = [];
   // A terminal URL is not yet a working file. Feed each release to the probe
   // pipeline as soon as it resolves; dead small mirrors must not consume the
@@ -196,4 +205,4 @@ async function scanHdHub(http, target, options = {}) {
   });
   return options.onCandidates ? resolved : resolved.slice(0, 6);
 }
-module.exports = { scanHdHub, shortlinkTarget, pageMatches, seriesPagePoster, releaseEntries, releasePlan,pixelFilename, HDHUB_ORIGIN };
+module.exports = { scanHdHub, shortlinkTarget, pageMatches, seriesPagePoster, releaseEntries, releasePlan, pixelFilename, hdhubOrigin, HDHUB_ORIGIN };

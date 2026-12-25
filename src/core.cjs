@@ -530,7 +530,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
             if(filesLane&&adapters.scanMoviesDrive&&settings.moviesdriveEnabled!==false&&(target.type==='movie'||target.type==='tv'&&target.imdbId))
               sourceJobs.push({name:'MoviesDrive / Pixeldrain',run:()=>{
                 const sourceHttp=http.scope(10000);
-                return adapters.scanMoviesDrive(sourceHttp,target,{onCandidates:acceptCandidates,loadSeason:()=>loadSeasonEp(sourceHttp),loadTitles:()=>loadAltTitles(sourceHttp)});
+                return adapters.scanMoviesDrive(sourceHttp,target,{allowExtensionless:settings.useDownloadBridge!==false,onCandidates:candidates=>acceptCandidates(candidates,true),loadSeason:()=>loadSeasonEp(sourceHttp),loadTitles:()=>loadAltTitles(sourceHttp)});
               }});
             // Turkish-dubbed cartoon episodes (Drive MP4, and the site's own HLS
             // stream unless HLS or cizgimaxOnlineEnabled is off). Animated,
@@ -591,8 +591,8 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
                 const sourceHttp=http.scope(5500);
                 return adapters.scanPurstream(sourceHttp,target,{loadTitles:()=>loadTranslated(sourceHttp,['fr','en','tr'])});
               }});
-            if(['all','online','fastOnline'].includes(lane)&&adapters.scanFilmEkseni&&settings.includeHls!==false&&settings.filmekseniEnabled!==false&&target.type==='movie')
-              sourceJobs.push({name:'FilmEkseni',run:()=>adapters.scanFilmEkseni(http.scope(5000),target)});
+            if(['all','online','fastOnline'].includes(lane)&&adapters.scanFilmEkseni&&settings.includeHls!==false&&settings.filmekseniEnabled!==false)
+              sourceJobs.push({name:'FilmEkseni',run:()=>adapters.scanFilmEkseni(http.scope(5500),target)});
             if(['all','online','fastOnline'].includes(lane)&&adapters.scanKultFilmler&&settings.includeHls!==false&&settings.kultfilmlerEnabled!==false&&target.type==='movie')
               sourceJobs.push({name:'KultFilmler',run:()=>adapters.scanKultFilmler(http.scope(6000),target)});
             if(['all','online','fastOnline'].includes(lane)&&adapters.scanHdFilmIzle&&settings.includeHls!==false&&settings.hdfilmizleEnabled!==false&&target.type==='movie')
@@ -687,7 +687,7 @@ function onSettings() {
     { type: 'toggle', key: 'dizibakEnabled', label: 'DiziBak dizi alternatifi', defaultValue: true, description: 'Küçük public metadata yanıtları kullanılır. İlk bölüm tarihi ve dizi kategorisi uyuşmazsa sonuç eklenmez.' },
     { type: 'toggle', key: 'filmmoduEnabled', label: 'FilmModu online film ve kaynak ses seçenekleri', defaultValue: true },
     { type: 'toggle', key: 'purstreamEnabled', label: 'Purstream ek online film ve dizi seçenekleri', defaultValue: true },
-    {type:'toggle',key:'filmekseniEnabled',label:'FilmEkseni Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Özgün başlık/yıl ve IMDb birlikte doğrulanır. Sesler gerçek HLS listesinden, eşlenmiş TR/EN altyazılar oynatıcıdan okunur. Dosya indirmesi sunmaz.'},
+    {type:'toggle',key:'filmekseniEnabled',label:'FilmEkseni Türkçe dublaj ve altyazılı online film ve dizi',defaultValue:true,description:'Özgün başlık/yıl, bölüm ve IMDb birlikte doğrulanır. Sesler gerçek HLS listesinden, eşlenmiş TR/EN altyazılar oynatıcıdan okunur. Dosya indirmesi sunmaz.'},
     {type:'toggle',key:'kultfilmlerEnabled',label:'KultFilmler Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Özgün başlık/yıl eşleşir ve oynatıcının bildirdiği IMDb kimliği doğrulanır. Dublaj sitenin beyanıdır (tek ses izi). Eşlenmiş TR altyazı oynatıcıdan okunur. Dosya indirmesi sunmaz.'},
     {type:'toggle',key:'hdfilmizleEnabled',label:'HDFilmIzle Türkçe dublaj ve altyazılı online film',defaultValue:true,description:'Başlık/yıl eşleşir ve VidMoly oynatıcı başlığındaki IMDb kimliği ile yıl doğrulanır. Dublaj ve altyazı etiketi sitenin beyanıdır; dosya indirmesi sunmaz.'},
     {type:'toggle',key:'diziboxEnabled',label:'DiziBox Türkçe altyazılı online dizi',defaultValue:true,description:'Dizi adı, sezon/bölüm başlığı ve dizi sayfasındaki ilk yayın yılı birlikte doğrulanır. Türkçe altyazı sitenin etiketidir; akışta ayrı altyazı izi yoktur, görüntüye işlenmiş olabilir (doğrulanmadı). Dosya indirmesi sunmaz.'},

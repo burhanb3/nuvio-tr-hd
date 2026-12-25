@@ -1,5 +1,15 @@
 # Sürüm notları
 
+## 2.0.10 — 25 Aralık 2026
+
+- **Yeni çıkan 2026 yapımları (ör. Harry Potter 2026 dizisi) ve alan adı değişen sağlayıcılar için 5 kapsam düzeltmesi:**
+  - **4KHDHub (`src/providers/hdhub.cjs`):** `4khdhub.one` → `4khdhub.lol` alan adı geçişinde eski katı origin denetimi yüzünden tüm film ve dizi aramalarının boş dönmesi düzeltildi; gelecekteki aynı-yayıncı TLD değişimlerini güvenli izleyen `hdhubOrigin` eklendi.
+  - **JetFilmizle (`src/providers/jetfilmizle.cjs`):** `jetfilmizle.app` → `jetfilmizle.uk` alan adı geçişinde tüm film aramalarının boş dönmesi düzeltildi; kart URL ayrıştırması ve `jetplayer` çağrıları etkin yayıncı alan adını (`jetOrigin`) güvenle izler.
+  - **MoviesDrive (`src/providers/moviesdrive.cjs`, `src/core.cjs`):** Başlangıç hostu `new7.moviesdrive.cyou` olarak güncellendi. IMDb bağlı dizilerde sezon/kitap alt başlıklı dosya adları (`Harry.Potter.and.the.Philosophers.Stone.S01E01...mkv`) kabul edilirken devam dizileri (`Example Series Two`) hâlâ reddedilir. Pixeldrain bulunmayan veya kısıtlanan sürümlerde `FSLv2`/`FSL` Cloudflare R2 doğrudan MKV/MP4 bağlantıları (`useDownloadBridge` kurallarıyla) yedek olarak çözülür.
+  - **DiziBox (`src/providers/dizibox.cjs`):** Yeni yayına giren ve henüz `/yil/YYYY/` taksonomi etiketi eklenmemiş diziler, yalnızca `1. Sezon` listeleniyorsa ve `#category-posts` içindeki en eski açık bölüm takvim yılı `target.year` ile eşleşiyorsa kabul edilir (etiketi olan eski/yeniden yapım dizilerde `/yil/` katı kuralı aynen sürer).
+  - **FilmEkseni (`src/providers/filmekseni.cjs`, `src/core.cjs`):** Yalnız filmle sınırlı tarama `App\Models\TVSeries` (`dizi/<slug>/sezon-N/bolum-M/`) dizilerini de kapsayacak şekilde genişletildi; oynatıcı `<title>` içindeki tam IMDb kimliği ve tam `SxxExx` bölümü (yapışık `StrangerThingsS01E01DUAL-tt4574334` biçimi dahil) zorunlu tutulur, çift/yanlış bölümler reddedilir.
+- 426 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.9 — 25 Aralık 2026
 
 - **İndirilebilir kaynaklarda (`Archive`, `FzMovies`, `Goojara`, `HDRezka`) ve tüm akışlarda gelişmiş altyazı senkronizasyonu ve küme çeşitliliği:**

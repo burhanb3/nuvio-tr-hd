@@ -2,6 +2,14 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.10 alan adı geçiş direnci, MoviesDrive FSLv2/alt-başlık, DiziBox yeni dizi yılı ve FilmEkseni TV
+
+- **Aynı-yayıncı alan adı geçişi yalnız sabit izinli TLD kümesiyle izlenir (`hdhubOrigin`, `jetOrigin`).** Sabit tek origin denetimi yayıncının `.one -> .lol` veya `.app -> .uk` geçişinde sağlayıcıyı tamamen kırıyordu; yabancı alan adlarına yönlendirme yine reddedilir.
+- **MoviesDrive TV sezon/kitap alt başlığı kısıtlı bağlaç deseniyle açıldı (`and|book|chapter|part|vol`), serbest substring açılmadı.** Böylece `Harry.Potter.and.the.Philosophers.Stone.S01E01...mkv` kabul edilirken `Example.Series.Two.S01E02...mkv` gibi devam/yan diziler reddedilmeye devam eder; sayfa zaten IMDb + başlık + arşiv + bölüm düğümüyle bağlıdır.
+- **MoviesDrive FSLv2/FSL R2 yedeği yalnızca Pixeldrain yoksa veya reddedilirse devreye girer** ve uzantısız R2 nesneleri `useDownloadBridge` kapalıyken kabul edilmez (4KHDHub ile aynı güvenlik/köprü sözleşmesi).
+- **DiziBox `/yil/` yedeği yalnız ilk sezonunu yayımlayan yeni dizilerde çalışır:** `/yil/YYYY/` etiketi bulunan sayfalarda eski kural değişmez; etiketsiz yeni sayfada `2. Sezon` varsa veya `#category-posts` takvim yıllarının en küçüğü `target.year` değilse reddedilir.
+- **FilmEkseni TV'de oynatıcı `<title>` tam IMDb + tam `SxxExx` zorunludur.** Yeni çıkan dizi sayfasında henüz IMDb bağlantısı olmasa bile `eksenload` `<title>` içinde hedef IMDb ve tek bölüm numarası yoksa aday üretilmez.
+
 ## 25 Aralık 2026 — 2.0.9 çevrimdışı indirme için HTTP küme çeşitliliği ve `creditsDur`/`span` eşleştirmesi
 
 - **Nuvio çevrimdışı indirmesinde `memory://` indirilmez (`DownloadSubtitles.kt:32`).** Eklenti tarafında çevrimdışı indirmeyi güvenilir kılmanın yolu, 1. HTTP slota o dosyanın gerçek süresi (`video.duration - creditsDur`) ve FPS/`span` tutarlılığıyla en yakın Türkçe altyazıyı yerleştirmek, kalan 3 HTTP slotu ise farklı zamanlama kümeleriyle (`sameTimingCluster`, `>=3,5 sn`) doldurmaktır.

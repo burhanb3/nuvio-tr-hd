@@ -6,8 +6,8 @@ const {matchesEpisode}=require('../matching.cjs');
 const {pixelPage,publicFile}=require('./pixeldrain.cjs');
 // Older hosts answer 302 to a bare /search.php on the next host (query
 // dropped), which costs two extra requests per search; start at the current
-// publisher host (26 Nov 2026: new4 -> new5).
-const ORIGIN='https://new5.moviesdrive.cyou',ARCHIVE='https://mdrive.lol';
+// publisher host (25 Dec 2026: new5 -> new7).
+const ORIGIN='https://new7.moviesdrive.cyou',ARCHIVE='https://mdrive.lol';
 function catalogueOrigin(value){
   const url=safeUrl(value);if(!url)return null;
   const u=new URL(url);
@@ -60,7 +60,15 @@ function seriesTitleMatches(value,target,requireYear=true){
 function fileMatches(value,target){
   const name=cleanFilename(value);
   return /\.(mkv|mp4)$/i.test(name)&&canonicalNames(target).some(title=>filenameIdentity(name,{...target,originalTitle:title},target.type!=='tv'))&&
-    (target.type!=='tv'||canonicalNames(target).some(title=>normalizeTitle(name).startsWith(title+' ')&&/^(?:(?:19|20)\d{2} )?(?:s\d{1,3} ?e\d{1,3}|\d{1,2}x\d{1,3})\b/.test(normalizeTitle(name).slice(title.length+1))))&&
+    (target.type!=='tv'||canonicalNames(target).some(title=>{
+      const norm=normalizeTitle(name);
+      if(!norm.startsWith(title+' '))return false;
+      const rest=norm.slice(title.length+1);
+      // Allow a season/book subtitle (e.g. "and the Philosophers Stone") between
+      // the canonical show title and SxxExx on an IMDb-bound show, while still
+      // refusing numbered/named sequel spin-offs like "Example Series Two".
+      return /^(?:(?:(?:19|20)\d{2} )|(?:(?:and|book|chapter|part|vol(?:ume)?)\s+(?:[a-z0-9]+\s+){1,8}))?(?:s\d{1,3} ?e\d{1,3}|\d{1,2}x\d{1,3})\b/.test(rest);
+    }))&&
     (target.type!=='tv'||matchesEpisode(name,target)&&!(normalizeTitle(name).match(/\b(?:19|20)\d{2}\b/g)||[]).some(y=>![target.year,target.seasonReleaseYear].includes(Number(y))))&&
     !/\b(sample|trailer|hdcam|camrip|hdtc|hdts|telesync)\b/i.test(normalizeTitle(name).slice(normalizeTitle(target.originalTitle).length));
 }
@@ -102,21 +110,40 @@ function pixelFile(data,page,hubName,target){
   const file=publicFile(data,page,hubName,target,{source:'MoviesDrive / Pixeldrain',matchesName:fileMatches,normalizeName:value=>normalizeTitle(cleanFilename(value))});
   return file?{...file,identityConfidence:90}:null;
 }
+function directFiles(result,filename,target,allowExtensionless){
+  const requireAudioAny=[...new Set(['tr','en',...(/^[a-z]{2}$/.test(target.originalLanguage||'')&&target.originalLanguage!=='hi'?[target.originalLanguage]:[])])];
+  return anchors(result.text).filter(a=>/FSL(?:v2)? Server|Download File\s*\[/i.test(a.text)).slice(0,2).map(a=>{
+    const url=safeUrl(a.href.replace(/ /g,'%20'),result.url);
+    if(!url)return null;
+    const hostname=new URL(url).hostname;
+    const r2=hostname.endsWith('.r2.cloudflarestorage.com');
+    const pub=hostname.endsWith('.workers.dev')&&/\.(mkv|mp4)(?:$|[?#])/i.test(url);
+    if(!r2&&!pub)return null;
+    if(!allowExtensionless&&!/\.(?:mkv|mp4)(?:$|[?#])/i.test(url)&&!/\.mp4$/i.test(filename))return null;
+    return {url,filename,headers:{Referer:'https://gamerxyt.com/'},subtitles:[],source:'MoviesDrive / HubCloud',
+      ...(pub?{getOnly:true}:{}),identity:target,identityConfidence:90,requireAudioAny,requireVideoDimensions:true,requireDuration:true,durationTolerance:0.1};
+  }).filter(Boolean);
+}
 async function resolveRelease(http,entry,target,options={}){
-  const page=await http.text(entry.url);if(!page||page.url!==entry.url)return null;
+  const page=await http.text(entry.url);if(!page||page.url!==entry.url)return [];
   const title=page.text.match(/<title\b[^>]*>([\s\S]{0,1500}?)<\/title>/i)?.[1]||'';
   if(target.type==='movie'&&!titleMatches(title,target)&&options.loadTarget&&titleLookupHint(title,target,true))target=await options.loadTarget();
-  if(!(target.type==='tv'?seriesTitleMatches(title,target,false):titleMatches(title,target)))return null;
+  if(!(target.type==='tv'?seriesTitleMatches(title,target,false):titleMatches(title,target)))return [];
   const hub=target.type==='tv'?episodeHub(page.text,target):anchors(page.text,400).map(a=>safeUrl(a.href)).find(isHub);
-  if(!hub)return null;const wrapper=await http.text(hub),name=wrapper?.text.match(/<title\b[^>]*>([\s\S]{0,1500}?)<\/title>/i)?.[1];
-  if(!name)return null;
+  if(!hub)return [];const wrapper=await http.text(hub),name=wrapper?.text.match(/<title\b[^>]*>([\s\S]{0,1500}?)<\/title>/i)?.[1];
+  if(!name)return [];
   if(target.type==='movie'&&!fileMatches(name,target)&&options.loadTarget&&/\.(mp4|mkv)$/i.test(name)&&(' '+normalizeTitle(name)+' ').includes(' '+target.year+' '))target=await options.loadTarget();
-  if(!fileMatches(name,target))return null;
+  if(!fileMatches(name,target))return [];
   const terminal=safeUrl(wrapper.text.match(/\bvar\s+url\s*=\s*["']([^"']{1,4000})["']/)?.[1]);
-  if(!terminal||new URL(terminal).origin!=='https://gamerxyt.com'||new URL(terminal).pathname!=='/hubcloud.php')return null;
-  const result=await http.text(terminal),pixel=result&&pixelPage(result.text);if(!pixel)return null;
-  const data=await http.json(new URL(pixel).origin+'/api/file/'+new URL(pixel).pathname.split('/').pop()+'/info');
-  return pixelFile(data,pixel,name,target);
+  if(!terminal||new URL(terminal).origin!=='https://gamerxyt.com'||new URL(terminal).pathname!=='/hubcloud.php')return [];
+  const result=await http.text(terminal);if(!result)return [];
+  const pixel=pixelPage(result.text);
+  if(pixel){
+    const data=await http.json(new URL(pixel).origin+'/api/file/'+new URL(pixel).pathname.split('/').pop()+'/info');
+    const file=pixelFile(data,pixel,name,target);
+    if(file)return [file];
+  }
+  return directFiles(result,cleanFilename(name),target,options.allowExtensionless===true);
 }
 function isHub(url){return !!url&&/^https:\/\/hubcloud\.[a-z.]+\/drive\/[A-Za-z0-9_-]+$/.test(url);}
 function episodeHub(html,target){
@@ -165,10 +192,10 @@ async function scanMoviesDrive(http,target,options={}){
     // Each release is a serial 4–5 hop chain (archive, hub, terminal, Pixeldrain
     // info). Three lanes, as in 4KHDHub, keep the last release from waiting a
     // whole extra chain; general fetches stay unpooled, so do not go higher.
-    await mapLimit(entries,3,async entry=>{if(http.expired())return;const file=await resolveRelease(http,entry,target,{loadTarget:target.type==='movie'&&options.loadTitles?loadTarget:null});if(file&&!seen.has(file.url)){seen.add(file.url);found.push(file);if(options.onCandidates)await options.onCandidates([file]);}});
+    await mapLimit(entries,3,async entry=>{if(http.expired())return;const files=await resolveRelease(http,entry,target,{allowExtensionless:options.allowExtensionless===true,loadTarget:target.type==='movie'&&options.loadTitles?loadTarget:null});const fresh=files.filter(f=>f&&!seen.has(f.url));for(const file of fresh){seen.add(file.url);found.push(file);}if(fresh.length&&options.onCandidates)await options.onCandidates(fresh);});
     return found;
    }
   }
   return [];
 }
-module.exports={scanMoviesDrive,titleMatches,seriesTitleMatches,cleanFilename,fileMatches,searchPages,releaseEntries,episodeHub,pixelPage,pixelFile};
+module.exports={scanMoviesDrive,titleMatches,seriesTitleMatches,cleanFilename,fileMatches,searchPages,releaseEntries,episodeHub,pixelPage,pixelFile,ORIGIN};

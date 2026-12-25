@@ -217,3 +217,36 @@ test('probe ayna önceliği: ilk dosyada taşıma hatası veren sunucu ikinci do
     assert.equal(calls.filter(u => u.startsWith('https://bad.files.test/')).length, 1, 'İkinci dosyada bozuk sunucuya tekrar istek açılmamalı');
   } finally { http.close(); }
 });
+
+test('JetFilmizle: aynı yayıncı alan adı geçişi (TLD değişimi) izlenir; yabancı alan adı reddedilir', async () => {
+  const body = largeMoovTrMp4('tur'), moved = 'https://jetfilmizle.app', base = makeFixture(body);
+  const movedFixture = {
+    ...base,
+    [ORIGIN + '/arama?q=Inception']: { status: 302, headers: { location: moved + '/arama?q=Inception' } },
+    [moved + '/arama?q=Inception']: { body: `<div class="film-card"><a href="${moved}/film/baslangic"><h3 class="fc-title">Başlangıç</h3><span class="fc-orig">Inception</span><span class="fc-year">2010</span></a></div>` },
+    [moved + '/film/baslangic']: base[ORIGIN + '/film/baslangic'],
+    [moved + '/jetplayer']: base[ORIGIN + '/jetplayer']
+  };
+  const fetcher = fixtureFetch(movedFixture);
+  const http = createHttp({ fetchImpl: async (url, options = {}) => {
+    if (options.method === 'HEAD' && url === workerBase + '/v/30179?q=360') {
+      return { ok: true, status: 206, url, headers: { get: n => ({ 'content-range': `bytes 0-15/${body.length}`, 'content-type': 'video/mp4' })[n.toLowerCase()] || null }, text: async () => '', arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    return fetcher(url, options);
+  } });
+  try {
+    const rows = await scanJetFilmizle(http, target);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].url, workerBase + '/v/30179?q=360');
+  } finally { http.close(); }
+
+  const evilFixture = {
+    ...base,
+    [ORIGIN + '/arama?q=Inception']: { status: 302, headers: { location: 'https://evil.test/arama?q=Inception' } },
+    'https://evil.test/arama?q=Inception': { body: `<div class="film-card"><a href="https://evil.test/film/baslangic"><h3 class="fc-title">Başlangıç</h3><span class="fc-orig">Inception</span><span class="fc-year">2010</span></a></div>` }
+  };
+  const evilHttp = createHttp({ fetchImpl: fixtureFetch(evilFixture) });
+  try {
+    assert.deepEqual(await scanJetFilmizle(evilHttp, target), []);
+  } finally { evilHttp.close(); }
+});

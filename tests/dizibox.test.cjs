@@ -87,3 +87,13 @@ test('DiziBox: film, anime ve geçersiz bölüm hiç istek açmaz; slug kesme i�
   assert.equal(kingAddress('<div id="video-area"><iframe src="'+F.ORIGIN+'/player/king/king.php?v=xyz"></iframe></div>'),null);
   assert.equal(playerFile('<script>CryptoJS.AES.decrypt("abc","pass1234")</script>',{id:F.EMBED}),null);
 });
+
+test('DiziBox: yeni çıkan dizide /yil/ etiketi yoksa yalnız 1. Sezon ve bölüm takvim yılıyla doğrulanır',()=>{
+  const{seriesMatches}=require('../src/providers/dizibox.cjs');
+  const url=F.ORIGIN+'/diziler/example-series/';
+  const page=(seasons,date)=>`<h1><a href="${url}">Example Series</a></h1><div class="title-terms"><span>ABD</span></div><section id="episodes"><div id="seasons-list">${seasons}</div><div id="category-posts"><article><i class="icon icon-clock"></i> ${date}</article></div></section>`;
+  assert.equal(seriesMatches(page('<a href="#">1. Sezon</a>','25 Aralık 2020'),url,target),true);
+  assert.equal(seriesMatches(page('<a href="#">1. Sezon</a><a href="#">2. Sezon</a>','25 Aralık 2020'),url,target),false);
+  assert.equal(seriesMatches(page('<a href="#">1. Sezon</a>','25 Aralık 2019'),url,target),false);
+  assert.equal(seriesMatches(page('<a href="#">1. Sezon</a>','1 dakika önce'),url,target),false);
+});
