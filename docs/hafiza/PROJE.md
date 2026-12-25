@@ -2,6 +2,26 @@
 
 - 12 Kasım ek bilgi: kullanıcı Windows Son aramalar listesindeki Nuvio girişinden açtığını ekran görüntüsüyle gösterdi. Bu önbellek girdisinin hedefi doğrudan okunmadı. Ayrı ve aranabilir `Programs/Nuvio TR HD.lnk` kullanıcı Başlat menüsüne eklendi; kontrollü başlatıcı argümanı yeniden okunarak doğrulandı. Kullanıcı aramada tam Nuvio TR HD adını veya masaüstü aynı adlı kısayolu seçmeli. Açık uygulamaya dokunulmadı.
 
+## 2.0.9 — 25 Aralık 2026: indirilebilir kaynaklarda süre/span/küme tabanlı altyazı senkronizasyonu
+
+Kullanıcı 2.0.8'i telefonda Paris, Texas'ı indirerek denedi ve hâlâ tam senkron olmadığını bildirdi.
+
+- **Teşhis (canlı Node `diag-paris-all.cjs` + `diag-paris-subs-matrix.cjs` + `DownloadSubtitles.kt`):**
+  - Nuvio'nun indirme motoru (`DownloadSubtitles.kt:32`) yalnızca `http://` ve `https://` URL'leri diske kaydeder; `memory://` izleri çevrimdışı indirmeye dahil edilmez.
+  - 2.0.8'de `Archive` (480p/1080p/2160p), `FzMovies` (360p/720p) ve `Goojara` (480p) üzerinde `paired` veya ≥95 EN bulunmadığı için `syncPairSubtitles` hiç çalışmamıştı; `Archive 1080p` (8697,8 sn) ve `FzMovies 360p` (8710,4 sn) üzerinde 1. sırada +60 sn kayık `Tigole` (8756 sn sürümü) yer alıyordu.
+  - 4 HTTP slotuna aynı zamanlama kümesinin kopyaları (ör. 2 ayrı `YIFY` veya `CHD`+`MySiLU`) doluyordu.
+- **Uygulama (`src/subtitle-sync.cjs`, `src/subtitles.cjs`, `src/core.cjs`):**
+  - `computeNormalSpan`: 23,976/24 FPS ana diyalog aralığını bulup etiketsiz 25 FPS (~0,959 oranı) ve kırpılmış/bozuk `span` altyazıları puanlamada düşürür.
+  - `finalizePairsSync` (sıfır ek HTTP): aramadaki tüm indirilmiş altyazı havuzundan (`sharedTracks`, eski kaynak etiketleri temizlenerek) ve güçlü eşleşmelerden öğrenilen `creditsDur = video.duration - refLastCue` değerinden her MP4/MKV'nin beklenen son diyalog zamanını hesaplar; doğru sürümü üste çıkarır.
+  - `syncPairSubtitles`: `alreadySynced` eşiği `<=0,45 sn` / `driftEnd <=0,7 sn` / `quarterDrift <=0,9 sn` olarak sıkılaştırıldı; `paired` / `>=95` / `HLS VTT` yanında sürüm ailesi (`>=74`) ve `creditsDur` doğrulanmış EN referansları da eklendi (`estimated` olanlarda `Süre/sürüm senkronu`, kesin olanlarda `Senkron doğrulandı`).
+  - `selectSubtitles`: 1. HTTP slottan sonra 2.–4. slotlarda farklı zamanlama kümelerinden (`sameTimingCluster`, `>=3,5 sn` fark) adaylara öncelik verilir.
+- **Canlı Node sonuçları (`Paris, Texas` + `The Godfather` + `Inception` + `Breaking Bad S1E1` + `Stranger Things S1E1`):**
+  - `Archive 480p/2160p` (8806 sn): `[YTS.MX]` 4K UHD `b0mbardiers` EN ile doğrulandı + 3 farklı küme (`r00t`, `Tigole`, `YIFY`).
+  - `Archive 1080p` (8698 sn) & `FzMovies 360p/720p` (8710 sn): +60 sn kayık `Tigole` 1. sıradan indirildi; `anoXmous` (295 sn) 1. sırada + 3 farklı küme (`Tigole`, `YIFY`, `CHD`).
+  - `HDRezka` (8756 sn, 24 fps): `SENKRON (+67,3 sn, 24 fps)` + 4 farklı kümeli HTTP TR (`RARBG`, `r00t`, `REMUX`, `YIFY`).
+  - `VixSrc`: gerçek HTTP `BluRay 720p` (315,9 sn) `Senkron doğrulandı` ile 1. sırada. `Purstream`: `SENKRON (+6,2 sn + FPS)` + 4 farklı küme. `FilmEkseni`: eşlenmiş VTT.
+- **Testler:** 420/420 (`npm run check`). Fiziksel telefon/cihaz, tam oynatım ve tam indirme testi yapılmadı.
+
 ## 2.0.8 — 25 Aralık 2026: otomatik altyazı senkronizasyonu, yeni altyazı kaynakları, performans ve HDFilmIzle
 
 Kullanıcı altyazı senkronizasyonunun farklı film ve dizilerde (özellikle Nuvio'nun ±60 sn manuel gecikme sınırını aşan Paris, Texas gibi örneklerde) geliştirilmesini, mevcut HTTP altyazılar ve manuel ayarın korunmasını, mümkünse altyazı/video kaynaklarının artırılmasını ve genel performans iyileştirmesi istedi. Ölçümler bu bilgisayarda canlı Node, QuickJS WASM (`npm run check`) ve yerel `.cache/mpv182/mpv.exe` ile yapıldı.

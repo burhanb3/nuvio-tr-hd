@@ -1,5 +1,15 @@
 # Sürüm notları
 
+## 2.0.9 — 25 Aralık 2026
+
+- **İndirilebilir kaynaklarda (`Archive`, `FzMovies`, `Goojara`, `HDRezka`) ve tüm akışlarda gelişmiş altyazı senkronizasyonu ve küme çeşitliliği:**
+  - **Kök neden düzeltmesi (Paris, Texas geri bildirimi):** 2.0.8'de senkron motoru yalnızca `paired` veya ≥95 puanlı EN altyazısı olan kaynaklarda (`VixSrc`, `Purstream`, `HDRezka`) çalışıyor; `Archive`, `FzMovies`, `Goojara` gibi indirilebilir dosyalarda hiç çalışmıyor ve +60 sn kayık `Tigole` gibi altyazılar 1. sıraya çıkabiliyordu. Ayrıca Nuvio'nun indirme motoru (`DownloadSubtitles.kt`) yalnızca `http://`/`https://` altyazıları diske indirdiğinden (`memory://` indirilmez), indirilen dosyalarda 4 HTTP altyazının kendisinin doğru sürümü ve farklı zamanlama kümelerini kapsaması gerekiyordu.
+  - **Sürüm süresi / bitiş jeneriği (`creditsDur`) eşleştirmesi:** Aynı aramadaki güçlü eşleşmelerden öğrenilen bitiş jeneriği süresi (`video.duration - refLastCue`) ve gerçek MP4/MKV süresiyle her indirilebilir dosyanın beklenen son diyalog zamanı hesaplanır; doğru kurgu üste taşınır, yanlış kurgu aşağı itilir.
+  - **Bozuk `span` ve etiketsiz 25 FPS tespiti:** `computeNormalSpan` ana 23,976/24 FPS diyalog aralığını hesaplar; etiketinde yazmasa bile 25 FPS olan (`span` oranı ~0,959) veya kırpılmış/eksik altyazılar puan kaybeder.
+  - **Genişletilmiş referans seçimi ve sıkı eşik (`<=0,45 sn`):** Eşlenmiş/HLS referans yoksa sürüm ailesi (≥74) veya `creditsDur` doğrulanmış EN altyazı da senkron referansı olarak kullanılır (`Süre/sürüm senkronu` / `SENKRON`); `HDRezka` gibi 0,5 sn kayık kaynaklarda da tam hizalı `SENKRON` üretilir.
+  - **4 HTTP altyazıda zamanlama kümesi çeşitliliği (`selectSubtitles`):** 1. slota en yüksek puanlı HTTP altyazı, 2.–4. slotlara farklı zamanlama kümelerinden (`>=3,5 sn` fark) adaylar seçilir; çevrimdışı indirmelerde aynı kopyaların slot harcaması engellenir.
+- 420 yerel birim ve QuickJS paket testi geçti (`npm run check`). Fiziksel telefon/cihaz, tam film/bölüm oynatımı ve tam indirme testi yapılmadı.
+
 ## 2.0.8 — 25 Aralık 2026
 
 - **Otomatik altyazı senkronizasyonu (MPV için `SENKRON` izi + 4 orijinal HTTP izi korunur):**

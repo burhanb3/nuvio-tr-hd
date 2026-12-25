@@ -10,7 +10,10 @@ const {
   mapTime,
   retimeSrt,
   describeAlignment,
+  computeNormalSpan,
+  sameTimingCluster,
 } = require('../src/subtitle-sync.cjs');
+const { selectSubtitles } = require('../src/subtitles.cjs');
 const { scoreSubtitle, createSubtitleDiscovery } = require('../src/subtitle-discovery.cjs');
 const { createHttp } = require('../src/http.cjs');
 const { inspectContainer } = require('../src/media/containers.cjs');
@@ -333,4 +336,30 @@ test('createProvider inserts 1 memory:// SENKRON track on >60s shifted TR while 
   const trOff = streamsOff[0].subtitles.filter(s => s.language === 'tr');
   assert.equal(trOff.length, 4);
   assert.equal(trOff.some(s => s.url.startsWith('memory://')), false);
+});
+
+test('computeNormalSpan isolates 23.976/24fps span from unlabeled 25fps and truncated spans; selectSubtitles diversifies 4 HTTP timing clusters', () => {
+  // 4 normal 23.976/24fps (~8189s), 3 unlabeled 25fps (~7852s), 1 truncated (~8090s)
+  const normal = computeNormalSpan([7850, 7852, 7854, 8090, 8180, 8189, 8190, 8196], 23.976);
+  assert.ok(normal && Math.abs(normal - 8189.5) < 5, `expected ~8189.5s, got ${normal}`);
+
+  assert.equal(sameTimingCluster({ _firstCue: 299.4, _lastCue: 8489.3 }, { _firstCue: 299.8, _lastCue: 8489.0 }), true);
+  assert.equal(sameTimingCluster({ _firstCue: 299.4, _lastCue: 8489.3 }, { _firstCue: 359.4, _lastCue: 8540.3 }), false);
+
+  // 6 Turkish tracks: 3 duplicates in cluster A (299s), plus clusters B (316s), C (359s), D (390s)
+  const picked = selectSubtitles([
+    { url: 'https://s.test/a1.srt', language: 'tr', _score: 90, _firstCue: 299.4, _lastCue: 8489.3 },
+    { url: 'https://s.test/a2.srt', language: 'tr', _score: 89, _firstCue: 299.6, _lastCue: 8489.5 },
+    { url: 'https://s.test/a3.srt', language: 'tr', _score: 88, _firstCue: 299.9, _lastCue: 8489.1 },
+    { url: 'https://s.test/b1.srt', language: 'tr', _score: 70, _firstCue: 316.4, _lastCue: 8506.3 },
+    { url: 'https://s.test/c1.srt', language: 'tr', _score: 68, _firstCue: 359.4, _lastCue: 8540.3 },
+    { url: 'https://s.test/d1.srt', language: 'tr', _score: 65, _firstCue: 390.4, _lastCue: 8569.8 },
+  ], 4);
+  assert.equal(picked.length, 4);
+  assert.deepEqual(picked.map(x => x.url), [
+    'https://s.test/a1.srt',
+    'https://s.test/b1.srt',
+    'https://s.test/c1.srt',
+    'https://s.test/d1.srt',
+  ]);
 });

@@ -2,6 +2,12 @@
 
 - Windows yerel düzeltme başlatıcısı başka Nuvio işlemini sessizce veya zorla kapatmaz. Kullanıcının kısayolu açması ve iletişim kutusunda onay vermesiyle normal pencere kapatma denenir. Açılış öncesi paket SHA ve classpath kontrolü zorunludur; yalnız kısayolun doğru olması uygulamanın doğru kopyada çalıştığı kanıtı değildir.
 
+## 25 Aralık 2026 — 2.0.9 çevrimdışı indirme için HTTP küme çeşitliliği ve `creditsDur`/`span` eşleştirmesi
+
+- **Nuvio çevrimdışı indirmesinde `memory://` indirilmez (`DownloadSubtitles.kt:32`).** Eklenti tarafında çevrimdışı indirmeyi güvenilir kılmanın yolu, 1. HTTP slota o dosyanın gerçek süresi (`video.duration - creditsDur`) ve FPS/`span` tutarlılığıyla en yakın Türkçe altyazıyı yerleştirmek, kalan 3 HTTP slotu ise farklı zamanlama kümeleriyle (`sameTimingCluster`, `>=3,5 sn`) doldurmaktır.
+- **`sharedTracks` çapraz-kaynak havuzu yalnız aynı aramanın doğrulanmış adaylarını yeniden kullanır (sıfır ek HTTP) ve eski kaynağın sürüm etiketini taşmaz.** Böylece örneğin `Archive 4K`'daki "Tam sürüm eşleşmesi" etiketi `VixSrc` satırına sızmaz.
+- **Tahmini (`release >= 74` / `creditsDur`) referans ile kesin (`paired` / `HLS` / `>=95`) referans ayrı etiketlenir:** kesin referansta `Senkron doğrulandı` (98), tahmini referansta `Süre/sürüm senkronu` (92).
+
 ## 25 Aralık 2026 — 2.0.8 altyazı senkronizasyonu (`memory://`), SubSense/Gestdown, performans ve HDFilmIzle
 
 - **Otomatik senkronize altyazı `memory://` ile ayrı ek iz olarak sunulur; 4 HTTP altyazı korunur.**

@@ -1,7 +1,7 @@
 'use strict';
 const { safeUrl, cleanHeaders, mapLimit } = require('./util.cjs');
 const { matchesIdentity } = require('./matching.cjs');
-const { parseCues, cueAnchors } = require('./subtitle-sync.cjs');
+const { parseCues, cueAnchors, sameTimingCluster } = require('./subtitle-sync.cjs');
 
 const HEX = Array.from({ length: 256 }, (_, i) => '%' + i.toString(16).padStart(2, '0'));
 const UTF8_DECODER = typeof TextDecoder === 'function' ? (() => {
@@ -20,24 +20,44 @@ function subtitleKey(track) {
   return track.url+JSON.stringify(Object.entries(cleanHeaders(track.headers)).sort());
 }
 function selectSubtitles(tracks, perLanguage = 4) {
-  const seen=new Set(),contents=new Set(),counts={tr:0,en:0},syntheticCounts={tr:0,en:0},result=[];
-  for(const track of tracks.slice().sort((a,b)=>
-    (subtitleLanguage(a.language)==='en'?1:0)-(subtitleLanguage(b.language)==='en'?1:0)||(b._score||0)-(a._score||0))) {
-    const language=subtitleLanguage(track.language);
-    const key=subtitleKey(track);
-    if(!language||seen.has(key)||track._contentKey&&contents.has(track._contentKey))continue;
-    if(track._syntheticSync){
-      // Keep at most 1 auto-synced track per language without taking away a
-      // slot from the 4 regular HTTP tracks (needed for offline download & manual tuning).
-      if(syntheticCounts[language]>=1)continue;
+  const seen = new Set(), contents = new Set(), syntheticCounts = { tr: 0, en: 0 };
+  const sorted = tracks.slice().sort((a, b) =>
+    (subtitleLanguage(a.language) === 'en' ? 1 : 0) - (subtitleLanguage(b.language) === 'en' ? 1 : 0) || (b._score || 0) - (a._score || 0));
+  const byLang = { tr: [], en: [] }, synth = { tr: [], en: [] };
+  for (const track of sorted) {
+    const language = subtitleLanguage(track.language);
+    const key = subtitleKey(track);
+    if (!language || seen.has(key) || (track._contentKey && contents.has(track._contentKey))) continue;
+    seen.add(key);
+    if (track._contentKey) contents.add(track._contentKey);
+    if (track._syntheticSync) {
+      if (syntheticCounts[language] >= 1) continue;
       syntheticCounts[language]++;
+      synth[language].push(track);
     } else {
-      if(counts[language]>=perLanguage)continue;
-      counts[language]++;
+      byLang[language].push(track);
     }
-    seen.add(key);if(track._contentKey)contents.add(track._contentKey);result.push(track);
   }
-  return result;
+  const pickDiverse = list => {
+    if (list.length <= perLanguage) return list;
+    const chosen = [], deferred = [];
+    for (const track of list) {
+      if (chosen.length >= perLanguage) break;
+      // Slot 1 is always the top-scored track; subsequent slots prefer distinct
+      // timing clusters so offline downloads cover multiple release timings.
+      if (chosen.length > 0 && chosen.some(c => sameTimingCluster(c, track))) {
+        deferred.push(track);
+        continue;
+      }
+      chosen.push(track);
+    }
+    for (const track of deferred) {
+      if (chosen.length >= perLanguage) break;
+      chosen.push(track);
+    }
+    return chosen;
+  };
+  return [...synth.tr, ...pickDiverse(byLang.tr), ...synth.en, ...pickDiverse(byLang.en)];
 }
 function embeddedSubtitleLanguages(video, candidate = {}) {
   // A selected HLS profile's groups are authoritative; a master-level flag
@@ -92,8 +112,10 @@ async function fetchSubtitlePayload(http, url, headers, language, options = {}) 
     // Parse compact cue timings once so alignment/retiming can reuse them without re-fetching.
     const cues = parseCues(text);
     const anchors = cueAnchors(cues);
+    const firstCue = anchors.length ? anchors[0] : 0;
     const lastCue = cues.length ? cues[cues.length - 1].end : lastCueSeconds(text);
-    return { url: result.url, format, lastCue, contentKey: bytes.length + ':' + fingerprint, anchors, cues };
+    const span = anchors.length >= 2 ? Math.max(0, anchors[anchors.length - 1] - firstCue) : 0;
+    return { url: result.url, format, firstCue, lastCue, span, contentKey: bytes.length + ':' + fingerprint, anchors, cues };
   }, language));
   return http.subtitleCache.get(key);
 }
@@ -144,7 +166,7 @@ async function loadSubtitles(http, candidate, target, allowHttp, options = {}) {
     const languageName = language === 'tr' ? 'Türkçe' : 'İngilizce';
     return { url: result.url, language, name: `${languageName} · ${format.toUpperCase()}${provider} · ${String(sub._ordinal || index + 1).padStart(2, '0')} · ${release}${fps}${label}`,
       _contentKey: result.contentKey,
-      ...(options.keepMeta ? { _payloadKey: url + JSON.stringify(headers), _scope: sub._scope, _subtitleProvider: sub._subtitleProvider, _release: release } : {}),
+      ...(options.keepMeta ? { _payloadKey: url + JSON.stringify(headers), _scope: sub._scope, _subtitleProvider: sub._subtitleProvider, _release: release, _firstCue: result.firstCue, _lastCue: result.lastCue, _span: result.span, _fps: Number(sub.fpsMilli) > 0 ? Number(sub.fpsMilli) / 1000 : null } : {}),
       ...(options.keepScore ? { _score: match?.score || 90 } : {}), ...(Object.keys(headers).length ? { headers } : {}) };
   };
   const tracks = [], collected = new Set(), langCounts = { tr: 0, en: 0 };

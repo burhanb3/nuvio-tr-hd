@@ -2,6 +2,14 @@
 
 - Son durum: masaüstü Nuvio TR HD artık Start-NuvioTRHD.ps1 üzerinden açılır. Kullanıcı yeniden aynı hata bildirdiğinde özgün kurulum çalışıyordu; nedeni kesinleşmedi. CheckOnly ve gömülü Java17 penceresiz classpath probe geçti. Kullanıcı kontrollü başlatıcıyla deneyip hata sürerse çalışan yol ve gerçek kaynak raporu birlikte incelenmeli. Tekrar UI başarısı/tam indirme doğrulanmış sayılmamalı.
 
+## 2.0.9 — 25 Aralık 2026
+
+1. **Telefonda doğrulanması gerekenler:**
+   - Depoyu yenileyip `Tanı · 2.0.9` görüldüğünü doğrulayın; Paris, Texas ekranında üstteki **yenile** düğmesine basın (ve önceden indirilmiş eski 2.0.6/2.0.8 kopyası varsa eski indirmede eski altyazılar kayıtlı kalır — yeni sürümle yeniden indirilmeli veya online açılmalı).
+   - **İndirme testi (Paris, Texas):** `Archive 480p/2160p`, `Archive 1080p`, `FzMovies` veya `HDRezka` indirildiğinde 4 farklı zamanlama kümeli HTTP Türkçe altyazının geldiği ve 1. sıradaki (veya alttaki 3 farklı kümeden birinin) tam senkron oturduğu kontrol edilmeli.
+   - **Online izleme testi:** `HDRezka`, `Purstream`, `VixSrc` veya `FilmEkseni` akışlarında `SENKRON` / `Senkron doğrulandı` / `Kaynakla eşlenmiş` izlerinin senkron gittiği kontrol edilmeli.
+2. **Bilinen Nuvio sınırı (eklenti dışından değiştirilemez):** Nuvio'nun indirme motoru (`DownloadSubtitles.kt:32`) yalnızca `http://`/`https://` altyazıları diske kaydeder, `memory://` izlerini indirmez. Bu nedenle çevrimdışı indirmelerde yeniden zamanlanmış `SENKRON` (`memory://`) izi değil, en doğru eşleşen + 3 farklı zamanlama kümeli 4 HTTP Türkçe altyazı indirilir.
+
 ## 2.0.8 — 25 Aralık 2026
 
 1. **Telefonda ve masaüstü Nuvio'da doğrulanması gerekenler (henüz fiziksel cihazda denenmedi):**

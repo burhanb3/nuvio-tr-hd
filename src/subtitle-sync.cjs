@@ -359,9 +359,42 @@ function alignTimelines(srcAnchors, refAnchors, options = {}) {
     if (q0 !== null && q3 !== null) quarterDrift = Math.abs(q3 - q0);
   }
 
-  const alreadySynced = confident && Math.abs(best.offset) <= 1.0 && driftEnd <= 1.2 && maxShift <= 1.4 && quarterDrift <= 1.8 && !segments;
+  const alreadySynced = confident && Math.abs(best.offset) <= 0.45 && driftEnd <= 0.7 && maxShift <= 0.8 && quarterDrift <= 0.9 && !segments;
 
   return { ...best, driftEnd, maxShift, quarterDrift, inlierLift, tightLift, confident, alreadySynced, segments };
+}
+
+function computeNormalSpan(spans, videoFps) {
+  const valid = (Array.isArray(spans) ? spans : []).filter(v => Number.isFinite(v) && v > 600).sort((a, b) => a - b);
+  if (valid.length < 2) return null;
+  // Cluster spans within +/-0.8% and pick the strongest cluster (preferring the
+  // longer 23.976/24fps cluster over 25fps when video is ~24fps).
+  const clusters = [];
+  for (const s of valid) {
+    const existing = clusters.find(c => Math.abs(s - c.med) / c.med <= 0.008);
+    if (existing) {
+      existing.vals.push(s);
+      existing.med = medianSorted(existing.vals);
+    } else {
+      clusters.push({ vals: [s], med: s });
+    }
+  }
+  const is24 = Number(videoFps) >= 23.5 && Number(videoFps) <= 24.5;
+  clusters.sort((a, b) => {
+    if (is24) {
+      const aPal = clusters.some(o => o.vals.length >= 2 && a.med / o.med >= 0.945 && a.med / o.med <= 0.968);
+      const bPal = clusters.some(o => o.vals.length >= 2 && b.med / o.med >= 0.945 && b.med / o.med <= 0.968);
+      if (aPal !== bPal) return aPal ? 1 : -1;
+    }
+    return b.vals.length - a.vals.length || b.med - a.med;
+  });
+  return clusters[0].vals.length >= 2 ? clusters[0].med : null;
+}
+
+function sameTimingCluster(a, b) {
+  if (!a || !b) return false;
+  if (!(a._firstCue > 0 && a._lastCue > 0 && b._firstCue > 0 && b._lastCue > 0)) return false;
+  return Math.abs(a._firstCue - b._firstCue) < 3.5 && Math.abs(a._lastCue - b._lastCue) < 3.5;
 }
 
 function mapTime(t, alignment) {
@@ -429,4 +462,6 @@ module.exports = {
   describeAlignment,
   formatSrtTime,
   mapTime,
+  computeNormalSpan,
+  sameTimingCluster,
 };

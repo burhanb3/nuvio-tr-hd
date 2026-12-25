@@ -7,7 +7,7 @@ const { probe } = require('./media/probe.cjs');
 const {languageCodes}=require('./media/languages.cjs');
 const { loadSubtitles, fetchSubtitlePayload, subtitleLanguage, subtitleKey, selectSubtitles, embeddedSubtitleLanguages } = require('./subtitles.cjs');
 const { createSubtitleDiscovery, scoreSubtitle } = require('./subtitle-discovery.cjs');
-const { alignTimelines, retimeSrt, describeAlignment, parseCues, cueAnchors } = require('./subtitle-sync.cjs');
+const { alignTimelines, retimeSrt, describeAlignment, parseCues, cueAnchors, computeNormalSpan } = require('./subtitle-sync.cjs');
 const { safeUrl, mapLimit, qualityLabel } = require('./util.cjs');
 const { rankStreams } = require('./ranking.cjs');
 const { cardFields, subtitleLabel } = require('./media/presentation.cjs');
@@ -160,29 +160,60 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
         }
         return null;
       };
-      const syncPairSubtitles = async (pair) => {
+      const sharedTracks = new Map();
+      const fpsCompatible = (track, video) => {
+        const vFps = Number(video?.fps);
+        const tFps = Number(track?._fps);
+        if (!(vFps >= 15 && vFps <= 65) || !(tFps >= 15 && tFps <= 65)) return true;
+        return Math.abs(vFps - tFps) < 0.8;
+      };
+      const syncPairSubtitles = async (pair, ctx = {}) => {
         if (settings.autoSyncSubtitles === false || http.expired()) return;
-        const trTracks = pair.subtitles.filter(s => s.language === 'tr' && !s._syntheticSync);
+        const pool = Array.isArray(pair._pool) && pair._pool.length ? pair._pool : pair.subtitles;
+        const trTracks = pool.filter(s => s.language === 'tr' && !s._syntheticSync);
         if (!trTracks.length) return;
         // Skip if a source-paired or exact file-hash Turkish subtitle is already present.
         if (trTracks.some(s => s._scope === 'paired' || (s._score || 0) >= 100)) return;
+        const videoDur = pair.video.durationSource !== 'tmdb' && pair.video.duration > 60 ? pair.video.duration : 0;
+        const expectedLast = videoDur > 0 && Number.isFinite(ctx.creditsDur) ? videoDur - ctx.creditsDur : null;
+        const enPool = pool.filter(s => s.language === 'en' && !s._syntheticSync && s._payloadKey && !s._brokenSpan);
+        const loadEnRef = async (cand, estimated = false) => {
+          if (!cand || !http.subtitleCache?.has(cand._payloadKey)) return null;
+          const payload = await http.subtitleCache.get(cand._payloadKey);
+          return payload?.anchors?.length >= 25 ? { key: cand._payloadKey, anchors: payload.anchors, estimated } : null;
+        };
         let ref = null;
-        const refCandidate = pair.subtitles.find(s => s.language === 'en' && s._scope === 'paired' && s._payloadKey) ||
-          pair.subtitles.find(s => s.language === 'en' && (s._score || 0) >= 95 && s._payloadKey);
-        if (refCandidate && http.subtitleCache?.has(refCandidate._payloadKey)) {
-          const payload = await http.subtitleCache.get(refCandidate._payloadKey);
-          if (payload?.anchors?.length >= 25) ref = { key: refCandidate._payloadKey, anchors: payload.anchors };
+        // Priority 1: source-paired EN or exact hash/full-release EN
+        const strongEn = enPool.find(s => s._scope === 'paired') || enPool.find(s => (s._score || 0) >= 95);
+        if (strongEn) ref = await loadEnRef(strongEn, false);
+        // Priority 2: single-VTT HLS subtitle track from the stream itself
+        if (!ref) {
+          const hlsRef = await loadHlsReference(pair.candidate, pair.video);
+          if (hlsRef) ref = { ...hlsRef, estimated: false };
         }
-        if (!ref) ref = await loadHlsReference(pair.candidate, pair.video);
+        // Priority 3: release-family matched EN (score >= 74, normal span, FPS-compatible, credits-consistent)
+        if (!ref) {
+          const releaseEn = enPool.find(s => (s._score || 0) >= 74 && fpsCompatible(s, pair.video) &&
+            (expectedLast === null || !(s._lastCue > 0) || Math.abs(s._lastCue - expectedLast) <= 22));
+          if (releaseEn) ref = await loadEnRef(releaseEn, true);
+        }
+        // Priority 4: credits-duration matched EN (same cut duration as this MP4/MKV)
+        if (!ref && expectedLast !== null) {
+          const cutEn = enPool
+            .filter(s => s._lastCue > 0 && fpsCompatible(s, pair.video) && Math.abs(s._lastCue - expectedLast) <= 14)
+            .sort((a, b) => Math.abs(a._lastCue - expectedLast) - Math.abs(b._lastCue - expectedLast))[0];
+          if (cutEn) ref = await loadEnRef(cutEn, true);
+        }
         if (!ref || http.expired()) return;
         if (!http.syncCache) http.syncCache = new Map();
         if (!http.syncRetimedCache) http.syncRetimedCache = new Map();
         let hasAlreadySynced = false;
         let bestFix = null;
-        const updated = pair.subtitles.slice();
+        const updated = pool.filter(s => !s._syntheticSync).map(s => ({ ...s }));
+        const stripSuffix = name => name.replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir|Tam sürüm eşleşmesi|Senkron doğrulandı|Süre\/sürüm senkronu)$/i, '');
         for (let i = 0; i < updated.length; i++) {
           const track = updated[i];
-          if (track.language !== 'tr' || track._syntheticSync || !track._payloadKey) continue;
+          if (track.language !== 'tr' || !track._payloadKey) continue;
           const payload = http.subtitleCache?.has(track._payloadKey) ? await http.subtitleCache.get(track._payloadKey) : null;
           if (!payload?.anchors?.length || payload.anchors.length < 25) continue;
           const alignKey = ref.key + '|' + payload.contentKey;
@@ -194,10 +225,11 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           if (!fit?.confident) continue;
           if (fit.alreadySynced) {
             hasAlreadySynced = true;
-            const cleanName = track.name.replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir)$/i, '');
-            updated[i] = { ...track, _score: Math.max(track._score || 0, 98), name: `${cleanName} · Senkron doğrulandı` };
+            const label = ref.estimated ? 'Süre/sürüm senkronu' : 'Senkron doğrulandı';
+            const boost = ref.estimated ? 92 : 98;
+            updated[i] = { ...track, _score: Math.max(track._score || 0, boost), name: `${stripSuffix(track.name)} · ${label}` };
           } else {
-            const rankScore = fit.inlierRatio * 0.6 + fit.tightRatio * 0.4 - Math.min(0.15, fit.medianErr * 0.2);
+            const rankScore = fit.inlierRatio * 0.6 + fit.tightRatio * 0.4 - Math.min(0.15, fit.medianErr * 0.2) - (track._brokenSpan ? 0.35 : 0);
             if (!bestFix || rankScore > bestFix.rankScore) {
               bestFix = { track, payload, fit, alignKey, rankScore };
             }
@@ -214,7 +246,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
                 url: 'memory://' + srt,
                 language: 'tr',
                 name: `Türkçe · SENKRON${provider} · ${release} · ${describeAlignment(bestFix.fit)}`,
-                _score: 99,
+                _score: ref.estimated ? 94 : 99,
                 _syntheticSync: true,
               };
             } else syncedTrack = null;
@@ -222,7 +254,85 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           }
           if (syncedTrack) updated.unshift(syncedTrack);
         }
+        pair._pool = updated;
         pair.subtitles = selectSubtitles(updated);
+      };
+      const finalizePairsSync = async (pairs) => {
+        if (!pairs.length || http.expired()) return;
+        // 1. Learn normal dialogue span across all already-downloaded subtitle bodies (zero extra HTTP).
+        const allTracks = [...sharedTracks.values()];
+        for (const pair of pairs) for (const t of (pair._pool || pair.subtitles)) if (t && !t._syntheticSync) allTracks.push(t);
+        const videoFps = pairs.map(p => Number(p.video?.fps)).find(f => f >= 15 && f <= 65);
+        const normalSpan = computeNormalSpan(allTracks.map(t => t._span), videoFps);
+        // 2. Learn movie/episode end-credits duration (video.duration - refLastCue) from strong matches.
+        const creditSamples = [];
+        for (const pair of pairs) {
+          const dur = pair.video.durationSource !== 'tmdb' && pair.video.duration > 600 ? pair.video.duration : 0;
+          if (!dur) continue;
+          const list = pair._pool || pair.subtitles;
+          const strong = list.find(t => !t._syntheticSync && t._lastCue > 0 && (t._scope === 'paired' || (t._score || 0) >= 100)) ||
+            list.find(t => !t._syntheticSync && t._lastCue > 0 && (t._score || 0) >= 74 && (!normalSpan || Math.abs(t._span - normalSpan) / normalSpan <= 0.008));
+          if (strong) {
+            const tail = dur - strong._lastCue;
+            if (tail >= 20 && tail <= Math.min(900, dur * 0.16)) creditSamples.push(tail);
+          }
+        }
+        creditSamples.sort((a, b) => a - b);
+        const creditsDur = creditSamples.length ? creditSamples[Math.floor(creditSamples.length / 2)] : null;
+        const cleanSharedName = (name, closeDur) =>
+          String(name || '').replace(/\s*·\s*(?:Süre uyumu; senkron doğrulanmadı|Film eşleşmesi; senkron belirsiz|Aynı film; sürüm\/senkron belirsiz|Sürüm benzerliği; senkron kontrolü önerilir|Tam sürüm eşleşmesi|Senkron doğrulandı|Süre\/sürüm senkronu)$/i, '') +
+          (closeDur ? ' · Süre uyumu; senkron doğrulanmadı' : ' · Film eşleşmesi; senkron belirsiz');
+        // 3. Re-score each pair with span health + credits-duration cut matching + shared already-fetched pool, then sync!
+        for (const pair of pairs) {
+          if (http.expired()) break;
+          const baseList = (pair._pool || pair.subtitles).filter(s => !s._syntheticSync);
+          if (!baseList.length) continue;
+          const byKey = new Map();
+          for (const t of baseList) byKey.set(t._contentKey || t.url, { ...t, _baseScore: t._baseScore ?? t._score ?? 50 });
+          const dur = pair.video.durationSource !== 'tmdb' && pair.video.duration > 600 ? pair.video.duration : 0;
+          const expectedLast = dur > 0 && creditsDur !== null ? dur - creditsDur : null;
+          // Reuse already-downloaded non-paired tracks from sibling sources in this same search
+          // (zero extra HTTP) so every video gets access to the best matching cut + diverse clusters.
+          const hasPairedTr = baseList.some(t => t.language === 'tr' && t._scope === 'paired');
+          if (!hasPairedTr && sharedTracks.size) {
+            for (const [k, st] of sharedTracks) {
+              if (byKey.has(k) || st._scope === 'paired') continue;
+              if (dur > 600 && st._lastCue > dur + 60) continue;
+              const closeDur = st._lastCue > 0 && dur > 0 && st._lastCue / dur >= 0.9 && st._lastCue / dur <= 1.01;
+              const baseScore = closeDur ? 62 : 42;
+              byKey.set(k, { ...st, name: cleanSharedName(st.name, closeDur), _score: baseScore, _baseScore: baseScore });
+            }
+          }
+          const vFps = Number(pair.video?.fps);
+          const is24 = vFps >= 23.5 && vFps <= 24.5;
+          const rescored = [];
+          for (const track of byKey.values()) {
+            let score = track._baseScore;
+            let brokenSpan = false;
+            if (track._scope !== 'paired' && normalSpan > 1200 && track._span > 0) {
+              const ratio = track._span / normalSpan;
+              if (is24 && ratio >= 0.945 && ratio <= 0.968) {
+                // Unlabeled 25fps subtitle on a 23.976/24fps video (~330s drift on a 2h film)
+                score -= 28;
+                brokenSpan = true;
+              } else if (Math.abs(ratio - 1) > 0.008) {
+                // Truncated, corrupt, or wrong-cut subtitle span (e.g. 98s missing)
+                score -= 35;
+                brokenSpan = true;
+              }
+            }
+            if (track._scope !== 'paired' && expectedLast !== null && track._lastCue > 0 && !brokenSpan) {
+              const diff = Math.abs(track._lastCue - expectedLast);
+              if (diff <= 8) score += 14;
+              else if (diff <= 18) score += 7;
+              else if (diff >= 40) score -= 16;
+            }
+            rescored.push({ ...track, _score: score, _brokenSpan: brokenSpan });
+          }
+          pair._pool = rescored;
+          pair.subtitles = selectSubtitles(rescored);
+          await syncPairSubtitles(pair, { creditsDur, normalSpan });
+        }
       };
       async function withProbeSlot(job) {
         if (active >= (lane === 'extraAnime' ? 1 : 3)) await new Promise(resolve => waiting.push(resolve));
@@ -258,8 +368,11 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
           if(http.expired())return;
           const key=track._contentKey||track.url,previous=validatedTracks.get(key);
           const { _contentKey, ...clean }=track;
-          if(!previous||(clean._score||0)>(previous._score||0)||clean.language==='tr'&&previous.language==='en')validatedTracks.set(key,clean);
-          pair.subtitles=selectSubtitles([...validatedTracks.values()]);
+          const stored = { ...clean, _contentKey: key };
+          if(!previous||(clean._score||0)>(previous._score||0)||clean.language==='tr'&&previous.language==='en')validatedTracks.set(key,stored);
+          if(clean._scope!=='paired'&&!sharedTracks.has(key))sharedTracks.set(key,stored);
+          pair._pool=[...validatedTracks.values()];
+          pair.subtitles=selectSubtitles(pair._pool);
           if(pair.subtitles.some(s=>s.language==='tr')&&!published){completed.push(pair);published=true;}
         };
         const declared = (candidate.subtitles || []).map(sub => {
@@ -509,6 +622,7 @@ function createProvider({ settings = {}, fetchImpl, tmdbKey, budgetMs, requestTi
               candidate => processCandidate(candidate).catch(() => reject('candidate_error'))));
           });
           await Promise.all(pending);
+          await finalizePairsSync(completed);
           return formatResults(availablePairs(), renderSettings(), target);
         } catch { report.reason = 'internal_error'; return target ? formatResults(availablePairs(), renderSettings(), target) : []; }
       };
